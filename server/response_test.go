@@ -276,3 +276,26 @@ func TestEmptyHostnameIsCached(t *testing.T) {
 		t.Errorf("expected the answer without a name cached, got %d entries", size)
 	}
 }
+
+// A response that was still being looked up when the databases were reloaded
+// was built from the old ones and must not be cached after the Clear.
+func TestLookupDuringClearIsNotCached(t *testing.T) {
+	lookup := newBlockingLookup()
+	srv := New(Config{LookupAddr: lookup.lookupAddr}, &testDB{}, NewCache(100))
+	h := srv.Handler()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/json?ip=1.1.1.1", nil))
+	}()
+	<-lookup.started
+	srv.cache.Clear()
+	close(lookup.release)
+	<-done
+
+	if size := srv.cache.stats().Size; size != 0 {
+		t.Errorf("expected nothing cached after the Clear, got %d entries", size)
+	}
+}

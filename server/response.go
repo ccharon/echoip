@@ -51,6 +51,7 @@ func (s *Server) newResponse(r *http.Request, hostname bool) (Response, *appErro
 		return Response{}, e
 	}
 
+	gen := s.cache.generation()
 	response, cached := s.cache.get(addr)
 	if !cached {
 		complete := hostname || s.cfg.LookupAddr == nil
@@ -60,7 +61,7 @@ func (s *Server) newResponse(r *http.Request, hostname bool) (Response, *appErro
 		// skipped one would leave the hostname out for as long as the entry
 		// lives.
 		if complete && !skipped && r.Context().Err() == nil {
-			s.cache.set(addr, response)
+			s.cache.set(gen, addr, response)
 		}
 	}
 

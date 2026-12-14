@@ -16,6 +16,9 @@ type Cache struct {
 	entries   map[netip.Addr]*list.Element
 	values    *list.List
 	evictions uint64
+	// gen counts Clear calls. A response built before a Clear must not be
+	// stored after it, or it outlives the database it came from.
+	gen uint64
 }
 
 // cacheEntry carries its own key, so eviction does not have to read it back
@@ -44,12 +47,21 @@ func NewCache(capacity int) *Cache {
 	}
 }
 
-// set stores resp for addr, evicting the entry read longest ago when full.
-func (c *Cache) set(addr netip.Addr, resp Response) {
+// generation is read before a lookup and handed to set afterwards.
+func (c *Cache) generation() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.gen
+}
+
+// set stores resp for addr, evicting the entry read longest ago when full. It
+// drops resp when the cache was cleared since gen was read.
+func (c *Cache) set(gen uint64, addr netip.Addr, resp Response) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.capacity == 0 {
+	if c.capacity == 0 || gen != c.gen {
 		return
 	}
 
@@ -84,6 +96,7 @@ func (c *Cache) Clear() {
 
 	c.entries = make(map[netip.Addr]*list.Element)
 	c.values.Init()
+	c.gen++
 }
 
 // resize changes the capacity, dropping the oldest entries that no longer fit.
