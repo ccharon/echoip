@@ -185,7 +185,7 @@ out with `-u 0`, where no updater runs, and while a check is running.
 | `-a` | string | none | Path to the GeoIP ASN database |
 | `-c` | string | none | Path to the GeoIP city database |
 | `-u` | int | `24` | Hours between checks for new databases. `0` disables checking, and then no credentials are needed. |
-| `-l` | string | `:8080` | Listening address. An empty host listens on all interfaces, IPv4 and IPv6. `0.0.0.0:8080` is IPv4 only, `127.0.0.1:8080` is loopback only. |
+| `-l` | string | `:8080` | Listening address. An empty host, `0.0.0.0` and `[::]` all listen on every interface, IPv4 and IPv6. `127.0.0.1:8080` is loopback only. To keep the service off IPv6, name an IPv4 address of the host or use a firewall. |
 | `-H` | string, repeatable | none | Header to trust for the remote IP, e.g. `X-Real-IP` |
 | `-T` | string, repeatable | any peer | Networks whose requests may set the headers from `-H`, e.g. `10.0.0.0/8` or a single address |
 | `-r` | bool | `false` | Perform reverse hostname lookups |
@@ -227,11 +227,11 @@ The service answers unauthenticated requests from anyone.
 | Security headers on every response | `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cache-Control: no-store`. |
 | Content Security Policy by hash | Inline script and style are allowed by their SHA-256 hash rather than by `unsafe-inline`. |
 | Database downloads are verified | Each archive is checked against the SHA-256 checksum MaxMind publishes for it. |
-| Requests are bounded | Headers are refused at 12 KiB, the body of `/debug/cache/resize` at 32 bytes, and an error quotes at most 128 characters of what the caller sent. |
+| Requests are bounded | Headers are refused at 12 KiB, the body of `/debug/cache/resize` at 32 bytes, and an error quotes at most 128 bytes of what the caller sent. |
 | Reverse lookups are bounded | With `-r`, at most 64 run at once, each for at most two seconds. A request over that is answered without the hostname, which is not cached. |
 | The container runs as an unprivileged user | UID 65532, with a read-only root filesystem, no capabilities and `no-new-privileges`. |
 | The credentials never reach a log | They are read from the environment and sent in an `Authorization` header, and errors are stripped of the request URL. |
-| Refused requests are logged | Every 4xx and 5xx is written as a `key=value` line with the peer address, the address a trusted proxy reported, the method, the target and the reason. Values are quoted where needed and cut at 128 characters. |
+| Refused requests are logged | Every 4xx and 5xx is written as a `key=value` line with the peer address, the address a trusted proxy reported, the method, the target and the reason. Values are quoted where needed and cut at 128 bytes. |
 
 Without `-T`, set `-H` only for headers the proxy overwrites, otherwise a
 caller picks the address they are shown data for. With `-T`, only peers in
@@ -253,7 +253,8 @@ Keep the listening address unreachable from the internet while they are on.
   databases stay in use.
 - A database that is damaged after it was written is not downloaded again,
   because the conditional request still answers `304`. Every failed lookup is
-  logged, so delete the file to force a download.
+  logged, so delete the file to force a download. A file that no longer opens
+  at all is downloaded again on the next start with `-u` above `0`.
 - `SIGTERM` and `SIGINT` stop the listener and give running requests up to 10
   seconds to finish.
 - The image carries the CA bundle of the build stage. A root that expires or a

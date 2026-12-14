@@ -5,6 +5,17 @@
 ### Security
 
 - Go 1.27.5 in `go.mod` and the Dockerfile. 1.27.4 carried GO-2026-7052 in the HTTP/2 code, GO-2026-7051, GO-2026-7049 and GO-2026-7037 in `net/http`, GO-2026-7039 in `mime/multipart` and GO-2026-7038 in `encoding/json`, all reachable from this code.
+- `make geoip-download` hands the credentials to curl on stdin, so they no longer show in the process list. `.env`, where the README puts them, is ignored by git and left out of the Docker build context.
+- `make vulncheck` runs a pinned govulncheck.
+
+### Fixed
+
+- A response looked up while the databases were reloaded is no longer cached after the reload, where it kept the old data until it was evicted.
+- An error that quotes a long value cuts it at a character boundary, so a text answer stays valid UTF-8. The README counts the limit in bytes.
+- `-u` above 2562047 hours is refused. It overflowed and turned the updater off without a message.
+- `make geoip-download` no longer gives up after 30 seconds. It aborts a transfer that stalls for a minute.
+- `make docker-test` and `make docker-run` run the container as the calling user, so with rootful Docker the updater can write to `./data`.
+- The README no longer says `-l 0.0.0.0:8080` is IPv4 only. Go listens on IPv6 as well there. It also says that a database file that no longer opens is downloaded again on the next start. `SECURITY.md` says what `latest` is built from.
 
 ## 2.0.6 - 2026-11-15
 
