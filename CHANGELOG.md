@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- Go 1.27.5 in `go.mod` and the Dockerfile. 1.27.4 carried GO-2026-7052 in the HTTP/2 code, GO-2026-7051, GO-2026-7049 and GO-2026-7037 in `net/http`, GO-2026-7039 in `mime/multipart` and GO-2026-7038 in `encoding/json`, all reachable from this code.
+
 ## 2.0.6 - 2026-11-15
 
 ### Security

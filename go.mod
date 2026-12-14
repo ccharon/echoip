@@ -1,6 +1,6 @@
 module github.com/ccharon/echoip
 
-go 1.27.4
+go 1.27.5
 
 require github.com/oschwald/geoip2-golang/v2 v2.5.0
 
