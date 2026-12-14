@@ -21,14 +21,17 @@ check-fmt:
 
 lint: check-fmt vet
 
+# Pinned, because CI runs it. Dependabot does not see this line.
 vulncheck:
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 install:
 	go install -ldflags "-X main.version=$(VERSION)" ./...
 
 databases := GeoLite2-City GeoLite2-ASN
 
+# The credentials reach curl as a config on stdin, so no command line carries
+# them. A stalled transfer is aborted, a slow one is not.
 $(databases):
 ifndef MAXMIND_ACCOUNT_ID
 	$(error MAXMIND_ACCOUNT_ID must be set. Please see https://dev.maxmind.com/geoip/updating-databases/)
@@ -37,7 +40,9 @@ ifndef GEOIP_LICENSE_KEY
 	$(error GEOIP_LICENSE_KEY must be set. Please see https://dev.maxmind.com/geoip/updating-databases/)
 endif
 	mkdir -p data
-	@curl -fsSL -m 30 -u "$(MAXMIND_ACCOUNT_ID):$(GEOIP_LICENSE_KEY)" "https://download.maxmind.com/geoip/databases/$@/download?suffix=tar.gz" | tar $(TAR_OPTS) --strip-components=1 -C $(CURDIR)/data -xzf - '*.mmdb'
+	@printf 'user = "%s:%s"\n' "$$MAXMIND_ACCOUNT_ID" "$$GEOIP_LICENSE_KEY" | \
+		curl -fsSL -K - --connect-timeout 10 --speed-limit 1024 --speed-time 60 "https://download.maxmind.com/geoip/databases/$@/download?suffix=tar.gz" | \
+		tar $(TAR_OPTS) --strip-components=1 -C "$(CURDIR)/data" -xzf - '*.mmdb'
 
 geoip-download: $(databases)
 
@@ -50,6 +55,10 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 docker-build:
 	$(DOCKER) build --build-arg BUILDPLATFORM=$(BUILDPLATFORM) --build-arg VERSION=$(VERSION) -t $(DOCKER_IMAGE) .
 
+# ./data belongs to the caller, so the container runs as the caller to write
+# to it. Rootless Docker and podman remap the IDs, which this does not cover.
+DOCKER_DATA = --user $(shell id -u):$(shell id -g) --volume "$(CURDIR)/data:/opt/echoip/data"
+
 # The password comes from the environment and goes in through stdin, so it is
 # not part of any command line.
 docker-login:
@@ -59,8 +68,8 @@ docker-login:
 # target fails when the service does not answer. Without credentials the binary
 # exits at startup, which the loop notices instead of waiting out the limit.
 docker-test:
-	@set -u; \
-	id=$$($(DOCKER) run --rm --detach --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --volume ./data:/opt/echoip/data --publish-all $(DOCKER_IMAGE)) || exit 1; \
+	@mkdir -p data; set -u; \
+	id=$$($(DOCKER) run --rm --detach $(DOCKER_DATA) --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --publish-all $(DOCKER_IMAGE)) || exit 1; \
 	ok=1; \
 	for i in $$(seq 1 30); do \
 		$(DOCKER) inspect -f '{{.State.Running}}' "$$id" 2>/dev/null | grep -q true || { echo "container exited"; $(DOCKER) logs "$$id" 2>&1 | tail -n 5; break; }; \
@@ -76,7 +85,8 @@ docker-push: docker-test docker-login
 	$(DOCKER) push $(DOCKER_IMAGE)
 
 docker-run:
-	$(DOCKER) run --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --volume ./data:/opt/echoip/data --publish 127.0.0.1:8080:8080 $(DOCKER_IMAGE)
+	mkdir -p data
+	$(DOCKER) run $(DOCKER_DATA) --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --publish 127.0.0.1:8080:8080 $(DOCKER_IMAGE)
 
 run:
 	go run ./cmd/echoip -a data/GeoLite2-ASN.mmdb -c data/GeoLite2-City.mmdb -r -C 1000 -H X-Real-IP

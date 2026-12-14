@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // appHandler returns its error for ServeHTTP to render, so every handler
@@ -110,7 +111,11 @@ func clip(s string) string {
 	if len(s) <= maxValueLen {
 		return s
 	}
-	return s[:maxValueLen] + "..."
+	cut := maxValueLen
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }
 
 func wrapHandlerFunc(f http.HandlerFunc) appHandler {

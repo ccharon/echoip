@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release, and the `latest` image built from it, receives security fixes.
+Only the latest release receives security fixes. Its image carries the version as tag, for example `2.0`. The `latest` image is built from `main` on every push.
 
 ## Reporting a vulnerability
 

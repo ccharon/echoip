@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/netip"
 	"os"
@@ -37,6 +38,10 @@ const (
 // edition is unchanged. The interval is whole hours, because MaxMind counts
 // downloads per day and nothing below that resolution is useful here.
 const defaultUpdateHours = 24
+
+// maxUpdateHours is the longest interval a time.Duration holds. A larger value
+// would overflow to a negative interval, which turns the updater off.
+const maxUpdateHours = int64(math.MaxInt64 / time.Hour)
 
 type options struct {
 	cityFile       string
@@ -111,6 +116,10 @@ func parseFlags(args []string, output io.Writer) (*options, error) {
 	if opts.updateHours < 0 {
 		fs.Usage()
 		return nil, fmt.Errorf("-u must not be negative: %d", opts.updateHours)
+	}
+	if int64(opts.updateHours) > maxUpdateHours {
+		fs.Usage()
+		return nil, fmt.Errorf("-u must be at most %d: %d", maxUpdateHours, opts.updateHours)
 	}
 
 	return &opts, nil

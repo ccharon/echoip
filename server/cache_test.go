@@ -24,7 +24,7 @@ func TestCacheCapacity(t *testing.T) {
 			ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i))
 			r := Response{IP: ip}
 			responses = append(responses, r)
-			c.set(ip, r)
+			c.set(c.generation(), ip, r)
 		}
 		if got := len(c.entries); got != tt.size {
 			t.Errorf("#%d: len(entries) = %d, want %d", i, got, tt.size)
@@ -49,8 +49,8 @@ func TestCacheDuplicate(t *testing.T) {
 	c := NewCache(10)
 	ip := netip.MustParseAddr("192.0.2.1")
 	response := Response{IP: ip}
-	c.set(ip, response)
-	c.set(ip, response)
+	c.set(c.generation(), ip, response)
+	c.set(c.generation(), ip, response)
 	want := 1
 	if got := len(c.entries); got != want {
 		t.Errorf("want %d entries, got %d", want, got)
@@ -65,7 +65,7 @@ func TestCacheResize(t *testing.T) {
 	for i := 1; i <= 20; i++ {
 		ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i))
 		r := Response{IP: ip}
-		c.set(ip, r)
+		c.set(c.generation(), ip, r)
 	}
 	if got, want := len(c.entries), 10; got != want {
 		t.Errorf("want %d entries, got %d", want, got)
@@ -80,7 +80,7 @@ func TestCacheResize(t *testing.T) {
 		t.Errorf("want %d evictions, got %d", want, got)
 	}
 	r := Response{IP: netip.MustParseAddr("192.0.2.42")}
-	c.set(r.IP, r)
+	c.set(c.generation(), r.IP, r)
 	if got, want := len(c.entries), 5; got != want {
 		t.Errorf("want %d entries, got %d", want, got)
 	}
@@ -89,7 +89,7 @@ func TestCacheResize(t *testing.T) {
 func TestCacheClear(t *testing.T) {
 	c := NewCache(10)
 	ip := netip.MustParseAddr("127.0.0.1")
-	c.set(ip, Response{IP: ip})
+	c.set(c.generation(), ip, Response{IP: ip})
 
 	c.Clear()
 
@@ -101,7 +101,7 @@ func TestCacheClear(t *testing.T) {
 	}
 
 	// The cache stays usable.
-	c.set(ip, Response{IP: ip})
+	c.set(c.generation(), ip, Response{IP: ip})
 	if _, ok := c.get(ip); !ok {
 		t.Error("expected the entry to be cached again")
 	}
@@ -110,7 +110,7 @@ func TestCacheClear(t *testing.T) {
 func TestCacheKeyUnmapsIPv4(t *testing.T) {
 	c := NewCache(10)
 	addr := netip.MustParseAddr("192.0.2.1")
-	c.set(addr, Response{IP: addr})
+	c.set(c.generation(), addr, Response{IP: addr})
 
 	// The mapped form is a different netip.Addr, so callers must unmap before
 	// they reach the cache. ipFromRequest does that.
@@ -127,10 +127,10 @@ func TestCacheOverwriteDoesNotEvict(t *testing.T) {
 	c := NewCache(2)
 	first := netip.MustParseAddr("192.0.2.1")
 	second := netip.MustParseAddr("192.0.2.2")
-	c.set(first, Response{IP: first})
-	c.set(second, Response{IP: second})
+	c.set(c.generation(), first, Response{IP: first})
+	c.set(c.generation(), second, Response{IP: second})
 
-	c.set(second, Response{IP: second})
+	c.set(c.generation(), second, Response{IP: second})
 
 	if _, ok := c.get(first); !ok {
 		t.Error("expected the older entry to survive overwriting the newer one")
@@ -144,7 +144,7 @@ func TestCacheResizeDropsEntries(t *testing.T) {
 	c := NewCache(10)
 	for i := 1; i <= 10; i++ {
 		ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i))
-		c.set(ip, Response{IP: ip})
+		c.set(c.generation(), ip, Response{IP: ip})
 	}
 
 	if err := c.resize(3); err != nil {
@@ -167,7 +167,7 @@ func TestCacheDisabled(t *testing.T) {
 	c := NewCache(0)
 	ip := netip.MustParseAddr("192.0.2.1")
 
-	c.set(ip, Response{IP: ip})
+	c.set(c.generation(), ip, Response{IP: ip})
 
 	if _, ok := c.get(ip); ok {
 		t.Error("expected a disabled cache to keep nothing")
@@ -185,7 +185,7 @@ func TestCacheEvictsLeastRecentlyRead(t *testing.T) {
 	e := netip.MustParseAddr("192.0.2.4")
 
 	for _, addr := range []netip.Addr{a, b, d} {
-		c.set(addr, Response{IP: addr})
+		c.set(c.generation(), addr, Response{IP: addr})
 	}
 
 	// a is the oldest by insertion. Reading it makes b the oldest by use.
@@ -193,7 +193,7 @@ func TestCacheEvictsLeastRecentlyRead(t *testing.T) {
 		t.Fatal("expected a to be cached")
 	}
 
-	c.set(e, Response{IP: e})
+	c.set(c.generation(), e, Response{IP: e})
 
 	if _, ok := c.get(a); !ok {
 		t.Error("a was read last and must have survived")
@@ -223,5 +223,23 @@ func TestCacheZeroCapacityIsValid(t *testing.T) {
 	}
 	if err := c.resize(-1); err == nil {
 		t.Error("Expected a negative capacity to be refused")
+	}
+}
+
+func TestCacheSetAfterClear(t *testing.T) {
+	c := NewCache(10)
+	ip := netip.MustParseAddr("127.0.0.1")
+	gen := c.generation()
+
+	c.Clear()
+	c.set(gen, ip, Response{IP: ip})
+
+	if _, ok := c.get(ip); ok {
+		t.Error("expected a response from before the Clear to be dropped")
+	}
+
+	c.set(c.generation(), ip, Response{IP: ip})
+	if _, ok := c.get(ip); !ok {
+		t.Error("expected a response from after the Clear to be stored")
 	}
 }
