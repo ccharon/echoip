@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ccharon/echoip/iputil/geo"
 )
@@ -570,6 +571,19 @@ func TestClipBoundary(t *testing.T) {
 	over := exact + "b"
 	if want := exact + "..."; clip(over) != want {
 		t.Errorf("Expected %q, got %q", want, clip(over))
+	}
+}
+
+// A cut inside a multibyte character would leave invalid UTF-8 in a text body
+// that declares charset=utf-8.
+func TestClipRuneBoundary(t *testing.T) {
+	s := "a" + strings.Repeat("ä", maxValueLen)
+	got := clip(s)
+	if !utf8.ValidString(got) {
+		t.Errorf("clip returned invalid UTF-8: %q", got)
+	}
+	if want := "a" + strings.Repeat("ä", (maxValueLen-1)/2) + "..."; got != want {
+		t.Errorf("Expected %q, got %q", want, got)
 	}
 }
 
