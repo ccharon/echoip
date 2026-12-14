@@ -67,6 +67,17 @@ func TestParseFlags(t *testing.T) {
 	}
 }
 
+// The largest -u still fits a time.Duration.
+func TestParseFlagsMaxUpdateHours(t *testing.T) {
+	opts, err := parseFlags([]string{"-u", "2562047"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := opts.updateInterval(), 2562047*time.Hour; got != want {
+		t.Errorf("updateInterval() = %v, want %v", got, want)
+	}
+}
+
 func TestParseFlagsErrors(t *testing.T) {
 	tests := [][]string{
 		{"-T", "not-an-address"},
@@ -74,6 +85,7 @@ func TestParseFlagsErrors(t *testing.T) {
 		{"-u", "forever"},
 		{"-u", "24h"},
 		{"-u", "-1"},
+		{"-u", "2562048"},
 		{"-nosuchflag"},
 		{"leftover-argument"},
 	}
