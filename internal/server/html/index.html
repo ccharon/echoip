@@ -13,7 +13,7 @@
 <div class="page">
     <header class="hero">
         <p class="eyebrow">Your IP address</p>
-        <h1>{{ .IP }}</h1>
+        <h1{{ if gt (len (print .IP)) 15 }} class="long"{{ end }}>{{ .IP }}</h1>
         {{ if or .City .Country .ASNOrg .Hostname }}
         <p class="hero-meta">{{ if .City }}<span>{{ .City }}</span>{{ end }}{{ if .Country }}<span>{{ .Country }}</span>{{ end }}{{ if .ASNOrg }}<span>{{ .ASNOrg }}</span>{{ end }}{{ if .Hostname }}<span>{{ .Hostname }}</span>{{ end }}</p>
         {{ end }}
@@ -24,7 +24,6 @@
             <h2>Details</h2>
             <table class="facts">
                 <tbody>
-                <tr><th scope="row">IP address</th><td>{{ .IP }}</td></tr>
                 {{ if .Country }}<tr><th scope="row">Country</th><td>{{ .Country }}</td></tr>{{ end }}
                 {{ if .CountryISO }}<tr><th scope="row">Country (ISO code)</th><td>{{ .CountryISO }}</td></tr>{{ end }}
                 {{ if .CountryEU }}<tr><th scope="row">In EU</th><td>{{ .CountryEU }}</td></tr>{{ end }}
