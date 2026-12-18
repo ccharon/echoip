@@ -96,6 +96,11 @@ type Updater struct {
 	// that has just tried from one that has not.
 	failed atomic.Bool
 
+	// reloadPending records a reload that failed after a download. The next
+	// check gets 304 for the file that is already on disk, so without it the
+	// new data would wait there until MaxMind rebuilds the edition again.
+	reloadPending atomic.Bool
+
 	// unusable holds the editions whose file is on disk but does not open.
 	mu       sync.Mutex
 	unusable map[string]bool
@@ -128,6 +133,12 @@ func (u *Updater) Invalidate(edition string) {
 		u.unusable = make(map[string]bool)
 	}
 	u.unusable[edition] = true
+}
+
+// RetryReload makes the next check call onUpdate even when no database
+// changed, for a caller whose reload of new files failed.
+func (u *Updater) RetryReload() {
+	u.reloadPending.Store(true)
 }
 
 func (u *Updater) isUnusable(edition string) bool {
@@ -190,8 +201,9 @@ func (u *Updater) update(ctx context.Context) (bool, error) {
 
 // Run checks the databases every Interval until ctx is done and calls onUpdate
 // after new data. Stale databases are checked right away, unless the last
-// Update failed: then that attempt counts as the first failed check, so a
-// caller that has just tried does not try again at once.
+// Update failed or the caller's reload after it did: then that attempt counts
+// as the first failed check, so a caller that has just tried does not try
+// again at once, and does not wait a whole Interval either.
 func (u *Updater) Run(ctx context.Context, onUpdate func() error) {
 	if !u.Scheduled() {
 		return
@@ -200,7 +212,7 @@ func (u *Updater) Run(ctx context.Context, onUpdate func() error) {
 	failures := 0
 	delay := u.nextRefresh()
 	switch {
-	case u.failed.Load():
+	case u.failed.Load() || u.reloadPending.Load():
 		failures = 1
 		delay = u.wait(failures)
 	case u.Stale():
@@ -269,12 +281,15 @@ func (u *Updater) refresh(ctx context.Context, onUpdate func() error) bool {
 	}
 
 	// An edition that was replaced before a later one failed is loaded all the
-	// same, so it does not wait on disk until a check succeeds as a whole.
-	if changed {
+	// same, so it does not wait on disk until a check succeeds as a whole. A
+	// reload that failed before is tried again whatever this check brought.
+	if changed || u.reloadPending.Load() {
 		if err := onUpdate(); err != nil {
+			u.RetryReload()
 			slog.Error("reloading GeoIP databases failed", "error", err)
 			return false
 		}
+		u.reloadPending.Store(false)
 		slog.Info("GeoIP databases updated")
 	}
 

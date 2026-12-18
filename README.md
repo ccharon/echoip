@@ -121,8 +121,8 @@ both with an `Allow` header.
 ## Errors
 
 A failure comes in the format a success on the same request would have come
-in. `/json` and `/debug/cache/*` answer with problem details after RFC 9457,
-`/ip` and the field endpoints with one line of text, and `/` and unknown paths
+in. `/json` and `/health` answer with problem details after RFC 9457, `/ip`
+and the field endpoints with one line of text, and `/` and unknown paths
 negotiate like `/` does: JSON when `Accept` prefers it, text for a CLI client
 or `text/plain`, the error page otherwise.
 
@@ -151,11 +151,6 @@ per type, `detail` describes the case at hand.
 ### not-public-address
 
 `400`. The address is private, reserved or loopback, and is not looked up.
-
-### invalid-capacity
-
-`400`. The body of `POST /debug/cache/resize` is not a whole number of at
-least 0.
 
 ### not-found
 
@@ -189,8 +184,7 @@ out with `-u 0`, where no updater runs, and while a check is running.
 | `-H` | string, repeatable | none | Header to trust for the remote IP, e.g. `X-Real-IP` |
 | `-T` | string, repeatable | any peer | Networks whose requests may set the headers from `-H`, e.g. `10.0.0.0/8` or a single address |
 | `-r` | bool | `false` | Perform reverse hostname lookups |
-| `-C` | int | `0` | Number of responses to cache. The entry read longest ago is dropped when it is full. `0` disables caching. |
-| `-P` | bool | `false` | Register the pprof and cache handlers below `/debug` |
+| `-C` | int | `0` | Number of responses to cache. The entry read longest ago is dropped when it is full. `0` disables caching. Its size and evictions go to the log once an hour. |
 
 `-V` prints the version and exits. The image sets `-c`, `-a`, `-r`, `-C 1000`
 and `-H X-Real-IP` in its `ENTRYPOINT`, so the table describes the binary.
@@ -203,8 +197,8 @@ process list. They are sent as HTTP basic auth, so no URL carries them.
 downloads per day, so a finer interval buys nothing and a coarser one such as
 `48` costs little.
 
-`-u 0` leaves the database files to whoever put them there, which is what
-`make geoip-download` or a volume filled from outside does.
+`-u 0` leaves the database files to whoever put them there, such as a volume
+filled from outside.
 
 `-T` takes CIDR notation or a single address. A network with host bits set is
 refused rather than widened, so `-T 10.1.2.3/8` exits and names `10.0.0.0/8`.
@@ -227,7 +221,7 @@ The service answers unauthenticated requests from anyone.
 | Security headers on every response | `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cache-Control: no-store`. |
 | Content Security Policy by hash | Inline script and style are allowed by their SHA-256 hash rather than by `unsafe-inline`. |
 | Database downloads are verified | Each archive is checked against the SHA-256 checksum MaxMind publishes for it. |
-| Requests are bounded | Headers are refused at 12 KiB, the body of `/debug/cache/resize` at 32 bytes, and an error quotes at most 128 bytes of what the caller sent. |
+| Requests are bounded | Headers are refused at 12 KiB, and an error quotes at most 128 bytes of what the caller sent. |
 | Reverse lookups are bounded | With `-r`, at most 64 run at once, each for at most two seconds. A request over that is answered without the hostname, which is not cached. |
 | The container runs as an unprivileged user | UID 65532, with a read-only root filesystem, no capabilities and `no-new-privileges`. |
 | The credentials never reach a log | They are read from the environment and sent in an `Authorization` header, and errors are stripped of the request URL. |
@@ -239,9 +233,8 @@ those networks are believed, and `-H X-Forwarded-For` is also safe behind a
 proxy that appends to the header, as long as every proxy in the chain is listed
 in `-T`. A proxy missing from `-T` is reported as the client.
 
-`-P` registers handlers below `/debug` that are unauthenticated.
-`/debug/pprof/heap` hands out memory contents, which include the credentials.
-Keep the listening address unreachable from the internet while they are on.
+The service has no debug or admin endpoints. The cache statistics go to the
+log instead, so every path it serves is one that is meant for the public.
 
 ## Limitations
 

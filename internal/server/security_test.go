@@ -57,7 +57,7 @@ func checkPolicyCovers(t *testing.T, url string) {
 	// The hash has to sit in the directive that governs its element. A hash
 	// under the wrong one leaves both blocked.
 	directives := map[string]string{}
-	for _, part := range strings.Split(policy, "; ") {
+	for part := range strings.SplitSeq(policy, "; ") {
 		name, sources, _ := strings.Cut(part, " ")
 		directives[name] = sources
 	}

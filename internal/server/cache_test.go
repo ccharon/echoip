@@ -1,9 +1,13 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestCacheCapacity(t *testing.T) {
@@ -60,7 +64,7 @@ func TestCacheDuplicate(t *testing.T) {
 	}
 }
 
-func TestCacheResize(t *testing.T) {
+func TestCacheEvictions(t *testing.T) {
 	c := NewCache(10)
 	for i := 1; i <= 20; i++ {
 		ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i))
@@ -72,17 +76,6 @@ func TestCacheResize(t *testing.T) {
 	}
 	if got, want := c.evictions, uint64(10); got != want {
 		t.Errorf("want %d evictions, got %d", want, got)
-	}
-	if err := c.resize(5); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := c.evictions, uint64(0); got != want {
-		t.Errorf("want %d evictions, got %d", want, got)
-	}
-	r := Response{IP: netip.MustParseAddr("192.0.2.42")}
-	c.set(c.generation(), r.IP, r)
-	if got, want := len(c.entries), 5; got != want {
-		t.Errorf("want %d entries, got %d", want, got)
 	}
 }
 
@@ -140,29 +133,6 @@ func TestCacheOverwriteDoesNotEvict(t *testing.T) {
 	}
 }
 
-func TestCacheResizeDropsEntries(t *testing.T) {
-	c := NewCache(10)
-	for i := 1; i <= 10; i++ {
-		ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i))
-		c.set(c.generation(), ip, Response{IP: ip})
-	}
-
-	if err := c.resize(3); err != nil {
-		t.Fatal(err)
-	}
-
-	if got, want := len(c.entries), 3; got != want {
-		t.Errorf("want %d entries after shrinking, got %d", want, got)
-	}
-	if got, want := c.values.Len(), 3; got != want {
-		t.Errorf("want %d values after shrinking, got %d", want, got)
-	}
-	newest := netip.MustParseAddr("192.0.2.10")
-	if _, ok := c.get(newest); !ok {
-		t.Error("expected the newest entry to survive shrinking")
-	}
-}
-
 func TestCacheDisabled(t *testing.T) {
 	c := NewCache(0)
 	ip := netip.MustParseAddr("192.0.2.1")
@@ -214,15 +184,8 @@ func TestCacheZeroCapacityIsValid(t *testing.T) {
 		t.Errorf("Expected capacity 0, got %d", got)
 	}
 
-	c = NewCache(4)
-	if err := c.resize(0); err != nil {
-		t.Errorf("Expected resizing to 0 to succeed: %v", err)
-	}
-	if got := c.stats().Capacity; got != 0 {
-		t.Errorf("Expected capacity 0 after the resize, got %d", got)
-	}
-	if err := c.resize(-1); err == nil {
-		t.Error("Expected a negative capacity to be refused")
+	if c = NewCache(-1); c.stats().Capacity != 0 {
+		t.Errorf("Expected a negative capacity to count as 0, got %d", c.stats().Capacity)
 	}
 }
 
@@ -242,4 +205,79 @@ func TestCacheSetAfterClear(t *testing.T) {
 	if _, ok := c.get(ip); !ok {
 		t.Error("expected a response from after the Clear to be stored")
 	}
+}
+
+// The log line counts the evictions since the previous one, so a quiet hour
+// reads as zero however busy the cache was before.
+func TestCacheLogStats(t *testing.T) {
+	logged := captureLog(t)
+	c := NewCache(2)
+	for i := 1; i <= 5; i++ {
+		ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i))
+		c.set(c.generation(), ip, Response{IP: ip})
+	}
+
+	last := c.logStats(0)
+	if last != 3 {
+		t.Errorf("logStats returned %d, want 3", last)
+	}
+	c.logStats(last)
+
+	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("want 2 lines, got %q", logged.String())
+	}
+	for i, want := range []string{"size=2 capacity=2 evictions=3", "size=2 capacity=2 evictions=0"} {
+		if !strings.Contains(lines[i], want) {
+			t.Errorf("line %d = %q, want it to contain %q", i, lines[i], want)
+		}
+	}
+}
+
+// A reload clears the cache without counting the dropped entries, so the next
+// line only counts what was evicted after it.
+func TestCacheLogStatsAcrossClear(t *testing.T) {
+	logged := captureLog(t)
+	c := NewCache(2)
+	fill := func(from, to int) {
+		for i := from; i <= to; i++ {
+			ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i))
+			c.set(c.generation(), ip, Response{IP: ip})
+		}
+	}
+
+	fill(1, 5)
+	last := c.logStats(0)
+	c.Clear()
+	fill(6, 8)
+	if got := c.logStats(last); got != 4 {
+		t.Errorf("logStats returned %d, want 4", got)
+	}
+	if want := "size=2 capacity=2 evictions=1"; !strings.Contains(logged.String(), want) {
+		t.Errorf("log %q, want a line with %q", logged.String(), want)
+	}
+}
+
+// LogStats logs once per interval and returns once ctx is done. The bubble's
+// clock makes the hours pass at once.
+func TestCacheLogStatsLoop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logged := captureLog(t)
+		c := NewCache(2)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			c.LogStats(ctx, time.Hour)
+			close(done)
+		}()
+
+		time.Sleep(2*time.Hour + time.Minute)
+		synctest.Wait()
+		if n := strings.Count(logged.String(), "msg=cache"); n != 2 {
+			t.Errorf("want 2 lines after two hours, got %d: %q", n, logged.String())
+		}
+
+		cancel()
+		<-done
+	})
 }

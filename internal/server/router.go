@@ -13,7 +13,6 @@ type router struct {
 type route struct {
 	method  string
 	path    string
-	prefix  bool
 	handler appHandler
 	format  format
 }
@@ -30,12 +29,6 @@ func (r *router) Route(method, path string, handler appHandler) *route {
 	}
 	r.routes = append(r.routes, &rt)
 	return &rt
-}
-
-func (r *router) RoutePrefix(method, path string, handler appHandler) *route {
-	route := r.Route(method, path, handler)
-	route.prefix = true
-	return route
 }
 
 // Handler dispatches to the first route that matches, and a failure takes the
@@ -103,9 +96,6 @@ func (r *route) Format(f format) *route {
 
 // serves reports whether the route matches req apart from its method.
 func (r *route) serves(req *http.Request) bool {
-	if r.prefix {
-		return strings.HasPrefix(req.URL.Path, r.path)
-	}
 	return r.path == req.URL.Path
 }
 

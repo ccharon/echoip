@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- `-P` and everything it switched on: the pprof handlers below `/debug/pprof/`, `GET /debug/cache/` and `POST /debug/cache/resize`. They were unauthenticated, `/debug/pprof/heap` handed out memory that holds the MaxMind credentials, and the resize endpoint let anyone switch the cache off or lift its limit until the memory ran out. Every path the service serves is now meant for the public. The `invalid-capacity` problem type is gone with the endpoint. A command line that still passes `-P` is refused at start, the image never set it.
+- A negative `-C` is refused at start, like a negative `-u`. It used to switch the cache off without a word, which `-C 0` does.
+- `make geoip-download` is gone. The service downloads and refreshes the databases itself.
+
+### Added
+
+- With `-C`, the cache writes its size, capacity and the evictions since the last line to the log once an hour, instead of serving them on `/debug/cache/`.
+
+### Changed
+
+- `-T` without `-H` is reported at start, since it has no effect.
+- A second SIGINT or SIGTERM ends the process while it waits for running requests. A signal during the first download ends the start instead of opening the listener.
+- What `net/http` reports itself, such as a failed accept, goes to the log in the same `key=value` format.
+- `make run` listens on loopback only, since it trusts `X-Real-IP` from any peer.
+- The packages live under `internal/`. They were never meant to be imported by other modules.
+- The image is about a third smaller. The binary is built without its symbol table and debug data, stack traces still name functions and lines.
+- The image is built without the HTTP/2 code of `net/http`. The server only spoke HTTP/1.1 without TLS anyway, so only the MaxMind download now uses HTTP/1.1 instead of HTTP/2.
+- The GeoIP databases are read with maxminddb-golang directly, which geoip2-golang only wrapped. Only the fields the service answers with are decoded. A database of the wrong type, such as the ASN file given to `-c`, is refused when it is opened and reported at start, and with `-u` downloaded again over the wrong file. Every lookup in it used to fail.
+
+### Fixed
+
+- A query with an `ip` pair that `net/url` cannot read, such as `?ip=8.8.8.8;x`, `?x=1;ip=8.8.8.8` or a broken `%` escape, is refused with `400`. The pair was dropped, so the caller got their own address.
+- `-u` out of range and leftover arguments are refused with the reason above the usage. Only the usage was printed.
+- A reverse lookup that failed, such as a resolver timeout, is no longer cached as an address without a name. Only an answer that the name does not exist is.
+- IPv6 addresses outside `2000::/3`, such as the deprecated site-local `fec0::/10` and the IPv4-compatible `::/96`, are no longer public. A NAT64 address in `64:ff9b::/96` is judged by the IPv4 address it carries.
+- A reload that failed after a download is tried again on the next check. MaxMind answers that one with `304`, so the new file used to wait unloaded until the next rebuild or a restart.
+
 ## 2.0.7 - 2026-12-15
 
 ### Security

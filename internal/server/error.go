@@ -23,7 +23,6 @@ type problem struct {
 var (
 	invalidAddress      = problem{"invalid-address", "Not an IP address", http.StatusBadRequest}
 	notPublicAddress    = problem{"not-public-address", "Address is not public", http.StatusBadRequest}
-	invalidCapacity     = problem{"invalid-capacity", "Not a cache capacity", http.StatusBadRequest}
 	notFound            = problem{"not-found", "Not found", http.StatusNotFound}
 	methodNotAllowed    = problem{"method-not-allowed", "Method not allowed", http.StatusMethodNotAllowed}
 	internalError       = problem{"internal", "Internal error", http.StatusInternalServerError}

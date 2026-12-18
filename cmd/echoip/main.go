@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ccharon/echoip/iputil"
-	"github.com/ccharon/echoip/iputil/geo"
-	"github.com/ccharon/echoip/maxmind"
-	"github.com/ccharon/echoip/server"
+	"github.com/ccharon/echoip/internal/iputil"
+	"github.com/ccharon/echoip/internal/iputil/geo"
+	"github.com/ccharon/echoip/internal/maxmind"
+	"github.com/ccharon/echoip/internal/server"
 )
 
 // version is set at build time from the git tag.
@@ -39,6 +39,11 @@ const (
 // downloads per day and nothing below that resolution is useful here.
 const defaultUpdateHours = 24
 
+// The cache reports its size and evictions to the log at this interval. They
+// are not served over HTTP: an endpoint for them would be one more path that
+// anyone can reach, so the log is the smaller attack surface.
+const cacheStatsInterval = time.Hour
+
 // maxUpdateHours is the longest interval a time.Duration holds. A larger value
 // would overflow to a negative interval, which turns the updater off.
 const maxUpdateHours = int64(math.MaxInt64 / time.Hour)
@@ -52,7 +57,6 @@ type options struct {
 	cacheSize      int
 	updateHours    int
 	reverseLookup  bool
-	profile        bool
 	showVersion    bool
 }
 
@@ -87,7 +91,6 @@ func parseFlags(args []string, output io.Writer) (*options, error) {
 	fs.StringVar(&opts.listen, "l", ":8080", "Listening address")
 	fs.BoolVar(&opts.reverseLookup, "r", false, "Perform reverse hostname lookups")
 	fs.IntVar(&opts.cacheSize, "C", 0, "Size of the response cache. 0 disables caching")
-	fs.BoolVar(&opts.profile, "P", false, "Register the pprof and cache handlers below /debug")
 	fs.IntVar(&opts.updateHours, "u", defaultUpdateHours,
 		"Hours between checks for new GeoIP databases. Requires "+accountIDEnv+" and "+
 			licenseKeyEnv+". 0 disables checking and asks for neither")
@@ -109,17 +112,23 @@ func parseFlags(args []string, output io.Writer) (*options, error) {
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
-	if fs.NArg() != 0 {
-		fs.Usage()
-		return nil, errors.New("unexpected arguments")
+
+	// flag prints its own errors before the usage, and these come the same way.
+	var err error
+	switch {
+	case fs.NArg() != 0:
+		err = fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	case opts.updateHours < 0:
+		err = fmt.Errorf("-u must not be negative: %d", opts.updateHours)
+	case int64(opts.updateHours) > maxUpdateHours:
+		err = fmt.Errorf("-u must be at most %d: %d", maxUpdateHours, opts.updateHours)
+	case opts.cacheSize < 0:
+		err = fmt.Errorf("-C must not be negative: %d", opts.cacheSize)
 	}
-	if opts.updateHours < 0 {
+	if err != nil {
+		_, _ = fmt.Fprintln(output, err)
 		fs.Usage()
-		return nil, fmt.Errorf("-u must not be negative: %d", opts.updateHours)
-	}
-	if int64(opts.updateHours) > maxUpdateHours {
-		fs.Usage()
-		return nil, fmt.Errorf("-u must be at most %d: %d", maxUpdateHours, opts.updateHours)
+		return nil, err
 	}
 
 	return &opts, nil
@@ -183,6 +192,9 @@ func run(opts *options) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// The first signal starts the shutdown. Restoring the default handling
+	// right away lets a second one end the process while it waits.
+	context.AfterFunc(ctx, stop)
 
 	// A missing or broken database only disables the lookups that need it.
 	geoReader, err := geo.Open(opts.cityFile, opts.asnFile)
@@ -191,6 +203,9 @@ func run(opts *options) error {
 	}
 
 	cache := server.NewCache(opts.cacheSize)
+	if opts.cacheSize > 0 {
+		go cache.LogStats(ctx, cacheStatsInterval)
+	}
 	reload := reloader(geoReader, cache)
 	cfg := serverConfig(opts)
 
@@ -199,6 +214,11 @@ func run(opts *options) error {
 		// background. Only those that do not are worth holding up the start.
 		if editions := unloaded(geoReader, updater.Databases); len(editions) > 0 {
 			fetch(ctx, updater, editions, reload)
+			// A signal during the download ends the start here.
+			if ctx.Err() != nil {
+				slog.Info("shutdown complete")
+				return nil
+			}
 		}
 		slog.Info("checking GeoIP databases periodically", "interval", updater.Interval)
 		go updater.Run(ctx, reload)
@@ -245,11 +265,13 @@ func fetch(ctx context.Context, updater *maxmind.Updater, editions []string, rel
 	}
 	slog.Info("downloading GeoIP databases", "editions", strings.Join(editions, ", "))
 	changed, err := updater.Update(ctx)
-	if err != nil {
+	// A signal during the download is a shutdown, not a failure.
+	if err != nil && ctx.Err() == nil {
 		slog.Error("GeoIP update failed", "error", err)
 	}
 	if changed {
 		if err := reload(); err != nil {
+			updater.RetryReload()
 			slog.Warn("GeoIP lookups are limited", "error", err)
 		}
 	}
@@ -296,7 +318,6 @@ func serverConfig(opts *options) server.Config {
 	cfg := server.Config{
 		IPHeaders:      opts.headers,
 		TrustedProxies: opts.trustedProxies,
-		Profile:        opts.profile,
 		City:           opts.cityFile != "",
 		ASN:            opts.asnFile != "",
 	}
@@ -304,6 +325,10 @@ func serverConfig(opts *options) server.Config {
 	if opts.reverseLookup {
 		slog.Info("reverse lookup enabled")
 		cfg.LookupAddr = iputil.LookupAddr
+	}
+
+	if len(opts.trustedProxies) > 0 && len(opts.headers) == 0 {
+		slog.Warn("-T has no effect without -H", "proxies", prefixList(opts.trustedProxies))
 	}
 
 	if len(opts.headers) > 0 {
@@ -317,11 +342,6 @@ func serverConfig(opts *options) server.Config {
 
 	if opts.cacheSize > 0 {
 		slog.Info("cache enabled", "capacity", opts.cacheSize)
-	}
-
-	if opts.profile {
-		slog.Warn("profiling handlers on /debug are unauthenticated and expose memory contents, "+
-			"keep the listen address off the internet", "addr", opts.listen)
 	}
 
 	return cfg
