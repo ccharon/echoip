@@ -45,21 +45,28 @@ DOCKER_DATA = --user $(shell id -u):$(shell id -g) --volume "$(CURDIR)/data:/opt
 docker-login:
 	@printf '%s' "$$DOCKER_PASSWORD" | $(DOCKER) login --username "$(DOCKER_USERNAME)" --password-stdin
 
-# One shell block, so the container is stopped whatever the probe says and the
-# target fails when the service does not answer. Without credentials the binary
-# exits at startup, which the loop notices instead of waiting out the limit.
+# One shell block, so the target fails when the service does not answer.
+# Without credentials the binary exits at startup, which the loop notices
+# instead of waiting out the limit. The container is created first, so its id
+# is known even when it does not start: the trap removes it on every way out,
+# Ctrl-C included, after its log could still be read.
 docker-test:
 	@mkdir -p data; set -u; \
-	id=$$($(DOCKER) run --rm --detach $(DOCKER_DATA) --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --publish-all $(DOCKER_IMAGE)) || exit 1; \
+	id=$$($(DOCKER) create $(DOCKER_DATA) --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --publish-all $(DOCKER_IMAGE)) || exit 1; \
+	trap '$(DOCKER) rm --force "$$id" > /dev/null 2>&1' EXIT; \
+	trap 'exit 130' INT TERM; \
 	ok=1; \
-	for i in $$(seq 1 30); do \
-		$(DOCKER) inspect -f '{{.State.Running}}' "$$id" 2>/dev/null | grep -q true || { echo "container exited"; $(DOCKER) logs "$$id" 2>&1 | tail -n 5; break; }; \
-		port=$$($(DOCKER) port "$$id" 8080/tcp 2>/dev/null | head -n 1 | cut -d: -f2); \
-		if [ -n "$$port" ] && curl -fsS -m 2 "localhost:$$port/health" > /dev/null 2>&1; then ok=0; break; fi; \
-		sleep 1; \
-	done; \
-	$(DOCKER) stop "$$id" > /dev/null 2>&1 || true; \
-	[ $$ok -eq 0 ] || echo "service did not answer on /health"; \
+	if $(DOCKER) start "$$id" > /dev/null; then \
+		for i in $$(seq 1 30); do \
+			$(DOCKER) inspect -f '{{.State.Running}}' "$$id" 2>/dev/null | grep -q true || { echo "container exited"; break; }; \
+			port=$$($(DOCKER) port "$$id" 8080/tcp 2>/dev/null | head -n 1 | cut -d: -f2); \
+			if [ -n "$$port" ] && curl -fsS -m 2 "localhost:$$port/health" > /dev/null 2>&1; then ok=0; break; fi; \
+			sleep 1; \
+		done; \
+	else \
+		echo "container did not start"; \
+	fi; \
+	if [ $$ok -ne 0 ]; then echo "service did not answer on /health, its log:"; $(DOCKER) logs "$$id" 2>&1 | tail -n 20; fi; \
 	exit $$ok
 
 docker-push: docker-test docker-login
