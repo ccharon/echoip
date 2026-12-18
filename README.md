@@ -11,10 +11,8 @@ ASN data from the MaxMind GeoLite2 databases. The response format follows the
 Fork of [leafcloudhq/echoip](https://github.com/leafcloudhq/echoip), which is
 a fork of [mpolden/echoip](https://github.com/mpolden/echoip).
 
-unfortunately version 2.0 had a rough start, there are breaking changes in
-2.0.1 and 2.0.2 due to the changed maxmind api and some hardening which led me
-to remove some cli parameters. Also the automatic db download requires
-MAXMIND_ACCOUNT_ID and GEOIP_LICENSE_KEY env vars. Details see below.
+Breaking changes between versions are listed in
+[CHANGELOG.md](https://github.com/ccharon/echoip/blob/main/CHANGELOG.md).
 
 ![Screenshot](https://raw.githubusercontent.com/ccharon/echoip/main/screenshot.png)
 
@@ -37,16 +35,16 @@ GEOIP_LICENSE_KEY=your-key
 docker compose up -d
 ```
 
-The first start downloads about 80 MB before the server accepts requests. The
-server also runs without a database. It answers `/`, `/ip` and `/json` without
-geo data, and the other endpoints answer `503` until their database is in
-place.
+The first start downloads the databases, about 60 MB unpacked, before the
+server accepts requests. The server also runs without a database. It answers
+`/`, `/ip` and `/json` without geo data, and the other endpoints answer `503`
+until their database is in place.
 
 ```yaml
 services:
   echoip:
     # Pinned to a minor, so a pull cannot cross a major version.
-    image: ccharon/echoip:2.0
+    image: ccharon/echoip:2.1
     ports:
       - "127.0.0.1:8082:8080"
     environment:
@@ -260,16 +258,17 @@ log instead, so every path it serves is one that is meant for the public.
 make lint test
 make vulncheck
 make run              # needs MAXMIND_ACCOUNT_ID and GEOIP_LICENSE_KEY
+make docker-build docker-test   # same credentials, starts the image and asks /health
 ```
 
 ## Release
 
 ```bash
-git tag -a v2.0.2 -m "v2.0.2"
-git push origin v2.0.2
+git tag -a v2.1.0 -m "v2.1.0"
+git push origin v2.1.0
 ```
 
-CI builds the image for the tag and publishes it as `2.0.2`, `2.0` and
+CI builds the image for the tag and publishes it as `2.1.0`, `2.1` and
 `sha-<commit>`. A push to `main` publishes `latest`. Tag the commit on `main`,
 because that is what the image is built from.
 
