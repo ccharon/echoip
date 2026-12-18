@@ -38,12 +38,20 @@ var notGloballyReachable = []netip.Prefix{
 	netip.MustParsePrefix("198.51.100.0/24"), // documentation
 	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
 	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, holds the broadcast address
-	netip.MustParsePrefix("100::/64"),        // discard only
 	netip.MustParsePrefix("2001:2::/48"),     // benchmarking
 	netip.MustParsePrefix("2001:db8::/32"),   // documentation
 	netip.MustParsePrefix("3fff::/20"),       // documentation
-	netip.MustParsePrefix("5f00::/16"),       // segment routing SIDs
 }
+
+// globalUnicast holds every IPv6 address that is assigned for global unicast.
+// The rest, such as the deprecated site-local fec0::/10, the IPv4-compatible
+// ::/96, the discard prefix 100::/64 and the segment routing SIDs in
+// 5f00::/16, is not reachable from the internet.
+var globalUnicast = netip.MustParsePrefix("2000::/3")
+
+// nat64 is the well-known NAT64 prefix, which carries an IPv4 address in its
+// last four bytes. It reaches what that address reaches.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // Public reports whether addr is a globally reachable unicast address, which
 // is what the service answers for.
@@ -55,6 +63,16 @@ func Public(addr netip.Addr) bool {
 	// netip.Prefix.Contains treats a mapped address as IPv6, so the IPv4
 	// prefixes below would never match it.
 	addr = addr.Unmap()
+
+	if addr.Is6() {
+		if nat64.Contains(addr) {
+			b := addr.As16()
+			return Public(netip.AddrFrom4([4]byte(b[12:])))
+		}
+		if !globalUnicast.Contains(addr) {
+			return false
+		}
+	}
 
 	if addr.IsUnspecified() || addr.IsLoopback() || addr.IsPrivate() ||
 		addr.IsLinkLocalUnicast() || addr.IsMulticast() {

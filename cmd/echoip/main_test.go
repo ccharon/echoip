@@ -4,15 +4,17 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/ccharon/echoip/iputil/geo"
-	"github.com/ccharon/echoip/maxmind"
+	"github.com/ccharon/echoip/internal/iputil/geo"
+	"github.com/ccharon/echoip/internal/maxmind"
 )
 
 func TestParseFlagsDefaults(t *testing.T) {
@@ -30,7 +32,7 @@ func TestParseFlagsDefaults(t *testing.T) {
 	if got := opts.updateInterval(); got != 24*time.Hour {
 		t.Errorf("updateInterval() = %s, want %s", got, 24*time.Hour)
 	}
-	if opts.cacheSize != 0 || opts.reverseLookup || opts.profile || opts.showVersion {
+	if opts.cacheSize != 0 || opts.reverseLookup || opts.showVersion {
 		t.Errorf("expected the remaining options to be off: %+v", opts)
 	}
 	if opts.cityFile != "" || opts.asnFile != "" {
@@ -41,7 +43,7 @@ func TestParseFlagsDefaults(t *testing.T) {
 func TestParseFlags(t *testing.T) {
 	opts, err := parseFlags([]string{
 		"-c", "city.mmdb", "-a", "asn.mmdb", "-l", "127.0.0.1:9000",
-		"-u", "6", "-C", "500", "-r", "-P",
+		"-u", "6", "-C", "500", "-r",
 		"-H", "X-Real-IP", "-H", "X-Forwarded-For",
 		"-T", "10.0.0.0/8", "-T", "192.168.1.1",
 	}, io.Discard)
@@ -62,8 +64,8 @@ func TestParseFlags(t *testing.T) {
 	if opts.updateInterval() != 6*time.Hour || opts.cacheSize != 500 {
 		t.Errorf("unexpected options: %+v", opts)
 	}
-	if !opts.reverseLookup || !opts.profile {
-		t.Errorf("expected the switches to be on: %+v", opts)
+	if !opts.reverseLookup {
+		t.Errorf("expected the reverse lookup to be on: %+v", opts)
 	}
 }
 
@@ -86,13 +88,23 @@ func TestParseFlagsErrors(t *testing.T) {
 		{"-u", "24h"},
 		{"-u", "-1"},
 		{"-u", "2562048"},
+		{"-C", "-5"},
 		{"-nosuchflag"},
+		// -P is gone with the debug endpoints, and an old command line says so.
+		{"-P"},
 		{"leftover-argument"},
 	}
 
 	for _, args := range tests {
-		if _, err := parseFlags(args, io.Discard); err == nil {
+		var out strings.Builder
+		_, err := parseFlags(args, &out)
+		if err == nil {
 			t.Errorf("expected an error for %v", args)
+			continue
+		}
+		// The operator sees why, not only the usage.
+		if !strings.Contains(out.String(), err.Error()) {
+			t.Errorf("%v: output does not name the error %q:\n%s", args, err, out.String())
 		}
 	}
 }
@@ -177,15 +189,11 @@ func TestServerConfig(t *testing.T) {
 		headers:        []string{"X-Real-IP"},
 		trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
 		reverseLookup:  true,
-		profile:        true,
 		cityFile:       "data/GeoLite2-City.mmdb",
 	})
 
 	if cfg.LookupAddr == nil {
 		t.Error("expected the reverse lookup to be set")
-	}
-	if !cfg.Profile {
-		t.Error("expected profiling to be on")
 	}
 	if len(cfg.TrustedProxies) != 1 {
 		t.Errorf("TrustedProxies = %v", cfg.TrustedProxies)
@@ -321,5 +329,24 @@ func TestReloaderClearsCache(t *testing.T) {
 				t.Errorf("got %d reloads and %d clears, want one each", db.reloads, cache.clears)
 			}
 		})
+	}
+}
+
+// -T only limits the headers from -H, so alone it is reported.
+func TestServerConfigWarnsAboutProxiesWithoutHeaders(t *testing.T) {
+	var logged strings.Builder
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	serverConfig(&options{trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	if !strings.Contains(logged.String(), "-T has no effect without -H") {
+		t.Errorf("expected a warning, got %q", logged.String())
+	}
+
+	logged.Reset()
+	serverConfig(&options{headers: []string{"X-Real-IP"}, trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	if strings.Contains(logged.String(), "no effect") {
+		t.Errorf("expected no warning with -H, got %q", logged.String())
 	}
 }

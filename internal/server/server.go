@@ -6,12 +6,12 @@ import (
 	"context"
 	"embed"
 	"html/template"
+	"log/slog"
 	"net/http"
-	"net/http/pprof"
 	"net/netip"
 	"time"
 
-	"github.com/ccharon/echoip/iputil/geo"
+	"github.com/ccharon/echoip/internal/iputil/geo"
 )
 
 //go:embed html
@@ -75,8 +75,6 @@ type Config struct {
 	// LookupAddr resolves the hostname of an address. Nil leaves the hostname
 	// out of the response.
 	LookupAddr func(context.Context, netip.Addr) (string, error)
-	// Profile registers the cache and pprof handlers below /debug.
-	Profile bool
 	// City and ASN register the endpoints that need that database. They
 	// answer 503 until it is loaded.
 	City bool
@@ -128,16 +126,6 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 
-	if s.cfg.Profile {
-		r.Route(http.MethodPost, "/debug/cache/resize", s.cacheResizeHandler).Format(jsonFormat)
-		r.Route(http.MethodGet, "/debug/cache/", s.cacheHandler).Format(jsonFormat)
-		r.Route(http.MethodGet, "/debug/pprof/cmdline", wrapHandlerFunc(pprof.Cmdline))
-		r.Route(http.MethodGet, "/debug/pprof/profile", wrapHandlerFunc(pprof.Profile))
-		r.Route(http.MethodGet, "/debug/pprof/symbol", wrapHandlerFunc(pprof.Symbol))
-		r.Route(http.MethodGet, "/debug/pprof/trace", wrapHandlerFunc(pprof.Trace))
-		r.RoutePrefix(http.MethodGet, "/debug/pprof/", wrapHandlerFunc(pprof.Index))
-	}
-
 	return withHeaders(csp, s.logRefused(recoverPanic(r.Handler())))
 }
 
@@ -165,6 +153,9 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+		// What net/http reports itself, such as a failed accept, goes to the
+		// same log in the same format.
+		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelWarn),
 	}
 
 	serveErr := make(chan error, 1)

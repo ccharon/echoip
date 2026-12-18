@@ -17,6 +17,15 @@ func TestPublic(t *testing.T) {
 		{"2002:0a00:0001::1", true},
 		{"64:ff9b::808:808", true},
 		{"2001::1", true},
+		// NAT64 reaches what the IPv4 address in it reaches.
+		{"64:ff9b::a00:1", false},
+		{"64:ff9b::7f00:1", false},
+		// Outside 2000::/3 nothing is assigned for global unicast.
+		{"64:ff9b:1::a00:1", false},
+		{"100:0:0:1::1", false},
+		{"::8.8.8.8", false},
+		{"fec0::1", false},
+		{"4000::1", false},
 		{"0.0.0.0", false},
 		{"0.1.2.3", false},
 		{"10.0.0.5", false},

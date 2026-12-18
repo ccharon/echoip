@@ -143,7 +143,7 @@ func TestUpdateLeavesNoTempFiles(t *testing.T) {
 		Databases:  map[string]string{EditionASN: filepath.Join(dir, "GeoLite2-ASN.mmdb")},
 	}
 
-	if _, err := u.Update(context.Background()); err != nil {
+	if _, err := u.Update(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -195,7 +195,7 @@ func TestUpdate(t *testing.T) {
 		},
 	}
 
-	changed, err := u.Update(context.Background())
+	changed, err := u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestUpdateKeepsExistingDatabaseOnError(t *testing.T) {
 		Databases:  map[string]string{"GeoLite2-ASN": path},
 	}
 
-	_, err := u.Update(context.Background())
+	_, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -276,7 +276,7 @@ func TestUpdateErrorHidesLicenseKey(t *testing.T) {
 		Databases:  map[string]string{"GeoLite2-ASN": filepath.Join(t.TempDir(), "db.mmdb")},
 	}
 
-	_, err := u.Update(context.Background())
+	_, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -495,7 +495,7 @@ func TestRunStopsWhenNotScheduled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
-				tt.u.Run(context.Background(), func() error { return nil })
+				tt.u.Run(t.Context(), func() error { return nil })
 				close(done)
 			}()
 
@@ -585,7 +585,7 @@ func TestUpdateSendsConditionalRequest(t *testing.T) {
 	}
 
 	// The first request has nothing to compare against.
-	changed, err := u.Update(context.Background())
+	changed, err := u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +598,7 @@ func TestUpdateSendsConditionalRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changed, err = u.Update(context.Background())
+	changed, err = u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +696,7 @@ func TestUpdateRejectsWrongChecksum(t *testing.T) {
 		Databases:  map[string]string{EditionASN: path},
 	}
 
-	changed, err := u.Update(context.Background())
+	changed, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -744,7 +744,7 @@ func TestUpdateKeepsDatabaseOnWrongChecksum(t *testing.T) {
 		Databases:  map[string]string{EditionASN: path},
 	}
 
-	if _, err := u.Update(context.Background()); err == nil {
+	if _, err := u.Update(t.Context()); err == nil {
 		t.Fatal("expected error")
 	}
 
@@ -763,7 +763,7 @@ func TestChecksumErrorHidesLicenseKey(t *testing.T) {
 	u := &Updater{endpoint: "http://127.0.0.1:1", AccountID: "12345",
 		LicenseKey: "super-secret", Interval: time.Hour}
 
-	err := u.verify(context.Background(), EditionASN, []byte{1, 2, 3})
+	err := u.verify(t.Context(), EditionASN, []byte{1, 2, 3})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -793,7 +793,7 @@ func TestUpdateRefusesSchemeChange(t *testing.T) {
 		Interval:   time.Hour,
 		Databases:  map[string]string{EditionASN: filepath.Join(t.TempDir(), "db.mmdb")},
 	}
-	_, err := u.Update(context.Background())
+	_, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected the redirect to be refused")
 	}
@@ -832,7 +832,7 @@ func TestUpdateFollowsSameSchemeRedirect(t *testing.T) {
 		Interval:   time.Hour,
 		Databases:  map[string]string{EditionASN: path},
 	}
-	updated, err := u.Update(context.Background())
+	updated, err := u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -846,7 +846,7 @@ func TestUpdateFollowsSameSchemeRedirect(t *testing.T) {
 func TestRequestUsesBasicAuth(t *testing.T) {
 	u := &Updater{AccountID: "12345", LicenseKey: "secret"}
 
-	req, err := u.request(context.Background(), EditionASN, "tar.gz")
+	req, err := u.request(t.Context(), EditionASN, "tar.gz")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -933,6 +933,58 @@ func TestRefreshFailsWhenReloadFails(t *testing.T) {
 
 	if ok {
 		t.Error("expected the check to count as failed")
+	}
+}
+
+// A reload that failed after a download is tried again on the next check,
+// although MaxMind answers 304 for the file that is already on disk.
+func TestRefreshRetriesFailedReload(t *testing.T) {
+	var served atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		edition := requestedEdition(r)
+		data := editionArchive(t, edition)
+		if isChecksum(r) {
+			writeChecksum(w, edition, data)
+			return
+		}
+		if served.Add(1) > 1 {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	t.Cleanup(srv.Close)
+
+	u := &Updater{
+		endpoint:   srv.URL,
+		AccountID:  "12345",
+		LicenseKey: "secret",
+		Interval:   time.Hour,
+		Databases:  map[string]string{EditionASN: filepath.Join(t.TempDir(), "GeoLite2-ASN.mmdb")},
+	}
+
+	reloads := 0
+	reload := func(err error) func() error {
+		return func() error {
+			reloads++
+			return err
+		}
+	}
+
+	if u.refresh(t.Context(), reload(errors.New("too many open files"))) {
+		t.Error("expected the failed reload to fail the check")
+	}
+	if !u.refresh(t.Context(), reload(nil)) {
+		t.Error("expected the retried reload to succeed")
+	}
+	if !u.refresh(t.Context(), reload(nil)) {
+		t.Error("expected the unchanged check to succeed")
+	}
+	if served.Load() != 3 {
+		t.Errorf("expected 3 downloads, got %d", served.Load())
+	}
+	if reloads != 2 {
+		t.Errorf("expected the reload once more after the failure and not after that, got %d reloads", reloads)
 	}
 }
 
@@ -1040,6 +1092,35 @@ func TestNextCheck(t *testing.T) {
 	if !u.NextCheck().IsZero() {
 		t.Error("expected no next check after Run returned")
 	}
+}
+
+// A reload that failed before Run is retried on the retry schedule, although
+// the file it could not load is fresh.
+func TestRunRetriesReloadThatFailedBeforeIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "GeoLite2-ASN.mmdb")
+	if err := os.WriteFile(path, []byte("fresh"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	u := &Updater{Interval: 24 * time.Hour, Databases: map[string]string{EditionASN: path}}
+	u.RetryReload()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		u.Run(ctx, func() error { return nil })
+		close(done)
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for u.NextCheck().IsZero() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := time.Until(u.NextCheck()); got < retryInterval-time.Minute || got > retryInterval {
+		t.Errorf("expected the next check in about %s, got %s", retryInterval, got)
+	}
+
+	cancel()
+	<-done
 }
 
 // Old databases that still open do not hold up the start, so Run has to check

@@ -11,7 +11,7 @@ import (
 )
 
 func TestListenAndServeShutsDown(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 
 	done := make(chan error, 1)
 	go func() { done <- testServer().ListenAndServe(ctx, "127.0.0.1:0") }()
@@ -34,6 +34,7 @@ func TestListenAndServeShutsDown(t *testing.T) {
 // the executable.
 func TestBrowserPage(t *testing.T) {
 	s := httptest.NewServer(New(Config{}, &testDB{}, NewCache(0)).Handler())
+	t.Cleanup(s.Close)
 
 	out, status, err := httpGet(s.URL, "", "Mozilla/5.0")
 	if err != nil {

@@ -2,9 +2,11 @@ package server
 
 import (
 	"container/list"
-	"fmt"
+	"context"
+	"log/slog"
 	"net/netip"
 	"sync"
+	"time"
 )
 
 // Cache keeps responses by address, which saves the reverse lookup. A capacity
@@ -28,11 +30,11 @@ type cacheEntry struct {
 	response Response
 }
 
-// cacheStats is a snapshot of the cache for the debug handler.
+// cacheStats is a snapshot of the cache for the log.
 type cacheStats struct {
-	Size      int    `json:"size"`
-	Capacity  int    `json:"capacity"`
-	Evictions uint64 `json:"evictions"`
+	Size      int
+	Capacity  int
+	Evictions uint64
 }
 
 // NewCache returns an empty cache. A capacity below zero counts as zero.
@@ -99,25 +101,7 @@ func (c *Cache) Clear() {
 	c.gen++
 }
 
-// resize changes the capacity, dropping the oldest entries that no longer fit.
-// The eviction counter starts over, so it measures the new capacity.
-func (c *Cache) resize(capacity int) error {
-	if capacity < 0 {
-		return fmt.Errorf("invalid capacity: %d", capacity)
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.capacity = capacity
-	c.evict(len(c.entries) - capacity)
-	c.evictions = 0
-
-	return nil
-}
-
-// stats returns the current size, capacity and evictions since the last
-// resize.
+// stats returns the current size, capacity and evictions since the start.
 func (c *Cache) stats() cacheStats {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -139,4 +123,30 @@ func (c *Cache) evict(n int) {
 		el = next
 		c.evictions++
 	}
+}
+
+// LogStats writes the size, capacity and evictions of the cache to the log
+// every interval until ctx is done.
+func (c *Cache) LogStats(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	var last uint64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			last = c.logStats(last)
+		}
+	}
+}
+
+// logStats writes one line with the evictions since the count in last, and
+// returns the count to pass next time. Evictions that keep up with the
+// requests mean the capacity is too small for the traffic.
+func (c *Cache) logStats(last uint64) uint64 {
+	s := c.stats()
+	slog.Info("cache", "size", s.Size, "capacity", s.Capacity, "evictions", s.Evictions-last)
+	return s.Evictions
 }
