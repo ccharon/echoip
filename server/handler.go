@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -101,10 +100,6 @@ const (
 	// maxValueLen bounds a value a caller controls, so one request cannot fill
 	// the log with a single line or have its input echoed back at length.
 	maxValueLen = 128
-
-	// maxResizeBody is wider than the longest int64 and narrower than anything
-	// worth reading into memory.
-	maxResizeBody = 32
 )
 
 func clip(s string) string {
@@ -116,13 +111,6 @@ func clip(s string) string {
 		cut--
 	}
 	return s[:cut] + "..."
-}
-
-func wrapHandlerFunc(f http.HandlerFunc) appHandler {
-	return func(w http.ResponseWriter, r *http.Request) *appError {
-		f.ServeHTTP(w, r)
-		return nil
-	}
 }
 
 // writeRaw writes without a trailing newline. A failed write means the client
@@ -259,37 +247,6 @@ func (s *Server) healthHandler(w http.ResponseWriter, _ *http.Request) *appError
 	w.Header().Set("Content-Type", jsonMediaType)
 	writeRaw(w, []byte(`{"status":"OK"}`))
 	return nil
-}
-
-func (s *Server) cacheHandler(w http.ResponseWriter, _ *http.Request) *appError {
-	return writeJSON(w, s.cache.stats())
-}
-
-func (s *Server) cacheResizeHandler(w http.ResponseWriter, r *http.Request) *appError {
-	capacity, err := readCapacity(r.Body)
-	if err == nil {
-		err = s.cache.resize(capacity)
-	}
-	if err != nil {
-		return &appError{problem: invalidCapacity, detail: "The body has to be a whole number of at least 0.", err: err}
-	}
-
-	return writeJSON(w, struct {
-		Message string `json:"message"`
-	}{fmt.Sprintf("Changed cache capacity to %d.", capacity)})
-}
-
-// readCapacity reads a body that holds one number and nothing else. It reads
-// one byte past maxResizeBody, so a longer body is refused rather than cut.
-func readCapacity(body io.Reader) (int, error) {
-	b, err := io.ReadAll(io.LimitReader(body, maxResizeBody+1))
-	if err != nil {
-		return 0, err
-	}
-	if len(b) > maxResizeBody {
-		return 0, fmt.Errorf("body longer than %d bytes", maxResizeBody)
-	}
-	return strconv.Atoi(strings.TrimSpace(string(b)))
 }
 
 // browserHandler renders the HTML page.

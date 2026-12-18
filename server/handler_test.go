@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -78,29 +77,6 @@ func httpGet(url string, acceptMediaType string, userAgent string) (string, int,
 	}
 
 	return string(data), res.StatusCode, nil
-}
-
-func httpPost(url, body string) (*http.Response, string, error) {
-	r, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
-	if err != nil {
-		return nil, "", err
-	}
-
-	res, err := http.DefaultClient.Do(r)
-	if err != nil {
-		return nil, "", err
-	}
-
-	defer func(Body io.ReadCloser) {
-		_ = Body.Close()
-	}(res.Body)
-
-	data, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, "", err
-	}
-
-	return res, string(data), nil
 }
 
 func TestCLIHandlers(t *testing.T) {
@@ -269,32 +245,6 @@ func TestLogLineIsBounded(t *testing.T) {
 	}
 }
 
-// A body that is not a number must not decide how much the server reads or how
-// much it sends back.
-func TestCacheResizeBoundsTheBody(t *testing.T) {
-	srv := testServer()
-	srv.cfg.Profile = true
-	s := httptest.NewServer(srv.Handler())
-
-	res, got, err := httpPost(s.URL+"/debug/cache/resize", strings.Repeat("9", 1<<20))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.StatusCode != 400 {
-		t.Errorf("expected 400, got %d", res.StatusCode)
-	}
-	if len(got) > 512 {
-		t.Errorf("expected a bounded answer, got %d bytes", len(got))
-	}
-	var problem struct{ Detail string }
-	if err := json.Unmarshal([]byte(got), &problem); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(problem.Detail, "9") > maxResizeBody {
-		t.Errorf("the answer repeats the body: %q", got)
-	}
-}
-
 // failingDB stands in for a database file that opened and then went bad.
 type failingDB struct{ testDB }
 
@@ -438,37 +388,6 @@ func TestJSONHandlers(t *testing.T) {
 		if out != tt.out {
 			t.Errorf("Expected %q for %s, got %q", tt.out, tt.url, out)
 		}
-	}
-}
-
-func TestCacheHandler(t *testing.T) {
-	srv := testServer()
-	srv.cfg.Profile = true
-	s := httptest.NewServer(srv.Handler())
-	got, _, err := httpGet(s.URL+"/debug/cache/", jsonMediaType, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "{\n  \"size\": 0,\n  \"capacity\": 100,\n  \"evictions\": 0\n}"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestCacheResizeHandler(t *testing.T) {
-	srv := testServer()
-	srv.cfg.Profile = true
-	s := httptest.NewServer(srv.Handler())
-	_, got, err := httpPost(s.URL+"/debug/cache/resize", "10\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "{\n  \"message\": \"Changed cache capacity to 10.\"\n}"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if got := srv.cache.stats().Capacity; got != 10 {
-		t.Errorf("capacity = %d, want 10", got)
 	}
 }
 
@@ -627,40 +546,10 @@ func TestErrorContentType(t *testing.T) {
 	}
 }
 
-// A body that is not a capacity is named as such, while the parse error stays
-// in the log.
-func TestInvalidCapacity(t *testing.T) {
-	srv := testServer()
-	srv.cfg.Profile = true
-	s := httptest.NewServer(srv.Handler())
-	defer s.Close()
-
-	for _, body := range []string{"many", "-1", "5abc", "5 6", "5" + strings.Repeat(" ", maxResizeBody)} {
-		res, got, err := httpPost(s.URL+"/debug/cache/resize", body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.StatusCode != 400 {
-			t.Errorf("%q: expected 400, got %d", body, res.StatusCode)
-		}
-		var problem struct{ Type, Detail string }
-		if err := json.Unmarshal([]byte(got), &problem); err != nil {
-			t.Fatal(err)
-		}
-		if want := problemBase + invalidCapacity.slug; problem.Type != want {
-			t.Errorf("%q: type %q, want %q", body, problem.Type, want)
-		}
-		if strings.Contains(problem.Detail, "strconv") || strings.Contains(problem.Detail, "expected") {
-			t.Errorf("%q: detail carries the parse error: %q", body, problem.Detail)
-		}
-	}
-}
-
 // A path that exists answers other methods with 405 and names the ones it
 // takes, while an unknown path stays a 404.
 func TestMethodNotAllowed(t *testing.T) {
 	srv := testServer()
-	srv.cfg.Profile = true
 	s := httptest.NewServer(srv.Handler())
 	defer s.Close()
 
@@ -675,7 +564,6 @@ func TestMethodNotAllowed(t *testing.T) {
 		{http.MethodPost, "/", 405, "GET, HEAD, OPTIONS", textContentType},
 		{http.MethodDelete, "/json", 405, "GET, HEAD, OPTIONS", problemMediaType},
 		{http.MethodPost, "/ip", 405, "GET, HEAD, OPTIONS", textContentType},
-		{http.MethodGet, "/debug/cache/resize", 405, "POST, OPTIONS", problemMediaType},
 		{http.MethodOptions, "/ip", 204, "GET, HEAD, OPTIONS", ""},
 		{http.MethodPost, "/nowhere", 404, "", textContentType},
 		{http.MethodOptions, "/nowhere", 404, "", textContentType},

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Breaking
+
+- `-P` and everything it switched on: the pprof handlers below `/debug/pprof/`, `GET /debug/cache/` and `POST /debug/cache/resize`. They were unauthenticated, `/debug/pprof/heap` handed out memory that holds the MaxMind credentials, and the resize endpoint let anyone switch the cache off or lift its limit until the memory ran out. Every path the service serves is now meant for the public. The `invalid-capacity` problem type is gone with the endpoint. A command line that still passes `-P` is refused at start, the image never set it.
+
+### Added
+
+- With `-C`, the cache writes its size, capacity and the evictions since the last line to the log once an hour, instead of serving them on `/debug/cache/`.
+
 ### Changed
 
 - The image is about a third smaller. The binary is built without its symbol table and debug data, stack traces still name functions and lines.

@@ -39,6 +39,11 @@ const (
 // downloads per day and nothing below that resolution is useful here.
 const defaultUpdateHours = 24
 
+// The cache reports its size and evictions to the log at this interval. They
+// are not served over HTTP: an endpoint for them would be one more path that
+// anyone can reach, so the log is the smaller attack surface.
+const cacheStatsInterval = time.Hour
+
 // maxUpdateHours is the longest interval a time.Duration holds. A larger value
 // would overflow to a negative interval, which turns the updater off.
 const maxUpdateHours = int64(math.MaxInt64 / time.Hour)
@@ -52,7 +57,6 @@ type options struct {
 	cacheSize      int
 	updateHours    int
 	reverseLookup  bool
-	profile        bool
 	showVersion    bool
 }
 
@@ -87,7 +91,6 @@ func parseFlags(args []string, output io.Writer) (*options, error) {
 	fs.StringVar(&opts.listen, "l", ":8080", "Listening address")
 	fs.BoolVar(&opts.reverseLookup, "r", false, "Perform reverse hostname lookups")
 	fs.IntVar(&opts.cacheSize, "C", 0, "Size of the response cache. 0 disables caching")
-	fs.BoolVar(&opts.profile, "P", false, "Register the pprof and cache handlers below /debug")
 	fs.IntVar(&opts.updateHours, "u", defaultUpdateHours,
 		"Hours between checks for new GeoIP databases. Requires "+accountIDEnv+" and "+
 			licenseKeyEnv+". 0 disables checking and asks for neither")
@@ -191,6 +194,9 @@ func run(opts *options) error {
 	}
 
 	cache := server.NewCache(opts.cacheSize)
+	if opts.cacheSize > 0 {
+		go cache.LogStats(ctx, cacheStatsInterval)
+	}
 	reload := reloader(geoReader, cache)
 	cfg := serverConfig(opts)
 
@@ -296,7 +302,6 @@ func serverConfig(opts *options) server.Config {
 	cfg := server.Config{
 		IPHeaders:      opts.headers,
 		TrustedProxies: opts.trustedProxies,
-		Profile:        opts.profile,
 		City:           opts.cityFile != "",
 		ASN:            opts.asnFile != "",
 	}
@@ -317,11 +322,6 @@ func serverConfig(opts *options) server.Config {
 
 	if opts.cacheSize > 0 {
 		slog.Info("cache enabled", "capacity", opts.cacheSize)
-	}
-
-	if opts.profile {
-		slog.Warn("profiling handlers on /debug are unauthenticated and expose memory contents, "+
-			"keep the listen address off the internet", "addr", opts.listen)
 	}
 
 	return cfg
