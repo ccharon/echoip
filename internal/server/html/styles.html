@@ -71,6 +71,7 @@
 
     .hero {
         margin-bottom: 2rem;
+        container-type: inline-size;
     }
 
     .eyebrow {
@@ -92,6 +93,15 @@
         overflow-wrap: anywhere;
     }
 
+    .hero h1.addr {
+        white-space: nowrap;
+    }
+
+    /* 39 characters, the longest IPv6 address, take about 23.4em in a monospace font. */
+    .hero h1.long {
+        font-size: min(clamp(1.75rem, 6vw, 3rem), 100cqi / 24);
+    }
+
     .hero-meta {
         margin: 0.5rem 0 0;
         color: var(--muted);
@@ -107,13 +117,14 @@
     .grid {
         display: grid;
         gap: 1.25rem;
-        grid-template-columns: 1fr;
+        /* minmax(0, ...) keeps a wide form control from widening the column past the screen. */
+        grid-template-columns: minmax(0, 1fr);
         align-items: start;
     }
 
     @media (min-width: 56rem) {
         .grid {
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
     }
 
@@ -140,6 +151,7 @@
         margin: 0 0 0.875rem;
         color: var(--muted);
         font-size: 0.9375rem;
+        overflow-wrap: anywhere;
     }
 
     /* Details */
