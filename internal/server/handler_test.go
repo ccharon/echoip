@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ccharon/echoip/iputil/geo"
+	"github.com/ccharon/echoip/internal/iputil/geo"
 )
 
 func lookupAddr(context.Context, netip.Addr) (string, error) { return "localhost", nil }

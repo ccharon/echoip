@@ -11,7 +11,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/ccharon/echoip/iputil/geo"
+	"github.com/ccharon/echoip/internal/iputil/geo"
 )
 
 //go:embed html

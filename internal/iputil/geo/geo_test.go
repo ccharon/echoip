@@ -23,7 +23,7 @@ const (
 func databases(t *testing.T) (string, string) {
 	t.Helper()
 
-	dir := filepath.Join("..", "..", "data")
+	dir := filepath.Join("..", "..", "..", "data")
 	city := filepath.Join(dir, "GeoLite2-City.mmdb")
 	asn := filepath.Join(dir, "GeoLite2-ASN.mmdb")
 

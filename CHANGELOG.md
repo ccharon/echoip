@@ -18,6 +18,7 @@
 - A second SIGINT or SIGTERM ends the process while it waits for running requests. A signal during the first download ends the start instead of opening the listener.
 - What `net/http` reports itself, such as a failed accept, goes to the log in the same `key=value` format.
 - `make run` listens on loopback only, since it trusts `X-Real-IP` from any peer.
+- The packages live under `internal/`. They were never meant to be imported by other modules.
 - The image is about a third smaller. The binary is built without its symbol table and debug data, stack traces still name functions and lines.
 - The image is built without the HTTP/2 code of `net/http`. The server only spoke HTTP/1.1 without TLS anyway, so only the MaxMind download now uses HTTP/1.1 instead of HTTP/2.
 - The GeoIP databases are read with maxminddb-golang directly, which geoip2-golang only wrapped. Only the fields the service answers with are decoded. A database of the wrong type, such as the ASN file given to `-c`, is refused when it is opened and reported at start, and with `-u` downloaded again over the wrong file. Every lookup in it used to fail.

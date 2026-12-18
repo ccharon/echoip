@@ -10,7 +10,7 @@ import (
 	"net/netip"
 	"strconv"
 
-	"github.com/ccharon/echoip/useragent"
+	"github.com/ccharon/echoip/internal/useragent"
 )
 
 // Response is what the service reports about an address, as JSON and in the

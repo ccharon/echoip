@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ccharon/echoip/iputil/geo"
-	"github.com/ccharon/echoip/maxmind"
+	"github.com/ccharon/echoip/internal/iputil/geo"
+	"github.com/ccharon/echoip/internal/maxmind"
 )
 
 func TestParseFlagsDefaults(t *testing.T) {

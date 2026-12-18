@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ccharon/echoip/iputil"
-	"github.com/ccharon/echoip/iputil/geo"
-	"github.com/ccharon/echoip/maxmind"
-	"github.com/ccharon/echoip/server"
+	"github.com/ccharon/echoip/internal/iputil"
+	"github.com/ccharon/echoip/internal/iputil/geo"
+	"github.com/ccharon/echoip/internal/maxmind"
+	"github.com/ccharon/echoip/internal/server"
 )
 
 // version is set at build time from the git tag.

@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ccharon/echoip/iputil"
-	"github.com/ccharon/echoip/useragent"
+	"github.com/ccharon/echoip/internal/iputil"
+	"github.com/ccharon/echoip/internal/useragent"
 )
 
 // cliProducts get the plain text response on /.
