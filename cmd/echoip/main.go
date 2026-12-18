@@ -112,17 +112,21 @@ func parseFlags(args []string, output io.Writer) (*options, error) {
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
-	if fs.NArg() != 0 {
-		fs.Usage()
-		return nil, errors.New("unexpected arguments")
+
+	// flag prints its own errors before the usage, and these come the same way.
+	var err error
+	switch {
+	case fs.NArg() != 0:
+		err = fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	case opts.updateHours < 0:
+		err = fmt.Errorf("-u must not be negative: %d", opts.updateHours)
+	case int64(opts.updateHours) > maxUpdateHours:
+		err = fmt.Errorf("-u must be at most %d: %d", maxUpdateHours, opts.updateHours)
 	}
-	if opts.updateHours < 0 {
+	if err != nil {
+		_, _ = fmt.Fprintln(output, err)
 		fs.Usage()
-		return nil, fmt.Errorf("-u must not be negative: %d", opts.updateHours)
-	}
-	if int64(opts.updateHours) > maxUpdateHours {
-		fs.Usage()
-		return nil, fmt.Errorf("-u must be at most %d: %d", maxUpdateHours, opts.updateHours)
+		return nil, err
 	}
 
 	return &opts, nil
@@ -256,6 +260,7 @@ func fetch(ctx context.Context, updater *maxmind.Updater, editions []string, rel
 	}
 	if changed {
 		if err := reload(); err != nil {
+			updater.RetryReload()
 			slog.Warn("GeoIP lookups are limited", "error", err)
 		}
 	}

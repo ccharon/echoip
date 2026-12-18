@@ -936,6 +936,58 @@ func TestRefreshFailsWhenReloadFails(t *testing.T) {
 	}
 }
 
+// A reload that failed after a download is tried again on the next check,
+// although MaxMind answers 304 for the file that is already on disk.
+func TestRefreshRetriesFailedReload(t *testing.T) {
+	var served atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		edition := requestedEdition(r)
+		data := editionArchive(t, edition)
+		if isChecksum(r) {
+			writeChecksum(w, edition, data)
+			return
+		}
+		if served.Add(1) > 1 {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	t.Cleanup(srv.Close)
+
+	u := &Updater{
+		endpoint:   srv.URL,
+		AccountID:  "12345",
+		LicenseKey: "secret",
+		Interval:   time.Hour,
+		Databases:  map[string]string{EditionASN: filepath.Join(t.TempDir(), "GeoLite2-ASN.mmdb")},
+	}
+
+	reloads := 0
+	reload := func(err error) func() error {
+		return func() error {
+			reloads++
+			return err
+		}
+	}
+
+	if u.refresh(t.Context(), reload(errors.New("too many open files"))) {
+		t.Error("expected the failed reload to fail the check")
+	}
+	if !u.refresh(t.Context(), reload(nil)) {
+		t.Error("expected the retried reload to succeed")
+	}
+	if !u.refresh(t.Context(), reload(nil)) {
+		t.Error("expected the unchanged check to succeed")
+	}
+	if served.Load() != 3 {
+		t.Errorf("expected 3 downloads, got %d", served.Load())
+	}
+	if reloads != 2 {
+		t.Errorf("expected the reload once more after the failure and not after that, got %d reloads", reloads)
+	}
+}
+
 func TestRefreshRetriesSoonerAfterAFailedCheck(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "no", http.StatusInternalServerError)
@@ -1040,6 +1092,35 @@ func TestNextCheck(t *testing.T) {
 	if !u.NextCheck().IsZero() {
 		t.Error("expected no next check after Run returned")
 	}
+}
+
+// A reload that failed before Run is retried on the retry schedule, although
+// the file it could not load is fresh.
+func TestRunRetriesReloadThatFailedBeforeIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "GeoLite2-ASN.mmdb")
+	if err := os.WriteFile(path, []byte("fresh"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	u := &Updater{Interval: 24 * time.Hour, Databases: map[string]string{EditionASN: path}}
+	u.RetryReload()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		u.Run(ctx, func() error { return nil })
+		close(done)
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for u.NextCheck().IsZero() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := time.Until(u.NextCheck()); got < retryInterval-time.Minute || got > retryInterval {
+		t.Errorf("expected the next check in about %s, got %s", retryInterval, got)
+	}
+
+	cancel()
+	<-done
 }
 
 // Old databases that still open do not hold up the start, so Run has to check

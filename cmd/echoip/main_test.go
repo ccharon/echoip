@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,8 +94,15 @@ func TestParseFlagsErrors(t *testing.T) {
 	}
 
 	for _, args := range tests {
-		if _, err := parseFlags(args, io.Discard); err == nil {
+		var out strings.Builder
+		_, err := parseFlags(args, &out)
+		if err == nil {
 			t.Errorf("expected an error for %v", args)
+			continue
+		}
+		// The operator sees why, not only the usage.
+		if !strings.Contains(out.String(), err.Error()) {
+			t.Errorf("%v: output does not name the error %q:\n%s", args, err, out.String())
 		}
 	}
 }

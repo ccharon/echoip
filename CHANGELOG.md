@@ -16,6 +16,13 @@
 - The image is built without the HTTP/2 code of `net/http`. The server only spoke HTTP/1.1 without TLS anyway, so only the MaxMind download now uses HTTP/1.1 instead of HTTP/2.
 - The GeoIP databases are read with maxminddb-golang directly, which geoip2-golang only wrapped. Only the fields the service answers with are decoded. A database of the wrong type, such as the ASN file given to `-c`, is refused when it is opened and reported at start, and with `-u` downloaded again over the wrong file. Every lookup in it used to fail.
 
+### Fixed
+
+- `-u` out of range and leftover arguments are refused with the reason above the usage. Only the usage was printed.
+- A reverse lookup that failed, such as a resolver timeout, is no longer cached as an address without a name. Only an answer that the name does not exist is.
+- IPv6 addresses outside `2000::/3`, such as the deprecated site-local `fec0::/10` and the IPv4-compatible `::/96`, are no longer public. A NAT64 address in `64:ff9b::/96` is judged by the IPv4 address it carries.
+- A reload that failed after a download is tried again on the next check. MaxMind answers that one with `304`, so the new file used to wait unloaded until the next rebuild or a restart.
+
 ## 2.0.7 - 2026-12-15
 
 ### Security

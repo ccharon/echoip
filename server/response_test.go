@@ -3,6 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -274,6 +277,42 @@ func TestEmptyHostnameIsCached(t *testing.T) {
 	}
 	if size := srv.cache.stats().Size; size != 1 {
 		t.Errorf("expected the answer without a name cached, got %d entries", size)
+	}
+}
+
+// A resolver that failed may answer the next time, so the answer without the
+// name is not cached. An address without a name is a final answer and is.
+func TestFailedLookupIsNotCached(t *testing.T) {
+	tests := []struct {
+		name   string
+		err    error
+		cached int
+	}{
+		{"timeout", &net.DNSError{Err: "i/o timeout", IsTimeout: true}, 0},
+		{"server failure", &net.DNSError{Err: "server misbehaving", IsTemporary: true}, 0},
+		{"other error", errors.New("resolver gone"), 0},
+		{"not found", &net.DNSError{Err: "no such host", IsNotFound: true}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lookups := 0
+			cfg := Config{LookupAddr: func(context.Context, netip.Addr) (string, error) {
+				lookups++
+				return "", fmt.Errorf("lookup: %w", tt.err)
+			}}
+			srv := New(cfg, &testDB{}, NewCache(10))
+			for range 2 {
+				if status, _ := getJSON(t, srv.Handler(), "1.1.1.1"); status != http.StatusOK {
+					t.Fatalf("expected 200, got %d", status)
+				}
+			}
+			if size := srv.cache.stats().Size; size != tt.cached {
+				t.Errorf("cached %d entries, want %d", size, tt.cached)
+			}
+			if want := 2 - tt.cached; lookups != want {
+				t.Errorf("%d lookups, want %d", lookups, want)
+			}
+		})
 	}
 }
 

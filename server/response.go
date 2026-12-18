@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -75,7 +77,8 @@ func (s *Server) newResponse(r *http.Request, hostname bool) (Response, *appErro
 // lookup gathers what the databases and, with hostname, the resolver know
 // about addr. A lookup that fails leaves its fields empty, which is what a
 // missing database gives as well. skipped reports a reverse lookup that did
-// not run because maxLookups were in flight.
+// not run because maxLookups were in flight, or that failed for a reason that
+// may be gone on the next request.
 func (s *Server) lookup(ctx context.Context, addr netip.Addr, hostname bool) (response Response, skipped bool) {
 	// An address the database does not hold is no error, so a failure here
 	// means the file itself is unreadable and the operator wants to know.
@@ -118,7 +121,9 @@ func (s *Server) lookup(ctx context.Context, addr netip.Addr, hostname bool) (re
 
 // lookupAddr resolves the hostname of addr unless maxLookups are in flight.
 // A saturated request is not logged, since a caller could flood the log with
-// them; the missing hostname is the same as when the resolver fails.
+// them; the missing hostname is the same as when the resolver fails. Only an
+// answer that the address has no name is final. A resolver that failed or
+// timed out counts as skipped, so the answer without the name is not cached.
 func (s *Server) lookupAddr(ctx context.Context, addr netip.Addr) (name string, skipped bool) {
 	select {
 	case s.lookups <- struct{}{}:
@@ -127,6 +132,11 @@ func (s *Server) lookupAddr(ctx context.Context, addr netip.Addr) (name string, 
 	}
 	defer func() { <-s.lookups }()
 
-	name, _ = s.cfg.LookupAddr(ctx, addr)
+	name, err := s.cfg.LookupAddr(ctx, addr)
+	if err != nil {
+		if dnsErr, ok := errors.AsType[*net.DNSError](err); !ok || !dnsErr.IsNotFound {
+			return "", true
+		}
+	}
 	return name, false
 }
