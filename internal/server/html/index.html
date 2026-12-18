@@ -13,7 +13,7 @@
 <div class="page">
     <header class="hero">
         <p class="eyebrow">Your IP address</p>
-        <h1{{ if gt (len (print .IP)) 15 }} class="long"{{ end }}>{{ .IP }}</h1>
+        <h1 class="addr{{ if gt (len (print .IP)) 15 }} long{{ end }}">{{ .IP }}</h1>
         {{ if or .City .Country .ASNOrg .Hostname }}
         <p class="hero-meta">{{ if .City }}<span>{{ .City }}</span>{{ end }}{{ if .Country }}<span>{{ .Country }}</span>{{ end }}{{ if .ASNOrg }}<span>{{ .ASNOrg }}</span>{{ end }}{{ if .Hostname }}<span>{{ .Hostname }}</span>{{ end }}</p>
         {{ end }}
