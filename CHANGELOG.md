@@ -30,6 +30,7 @@
 - `-u` out of range and leftover arguments are refused with the reason above the usage. Only the usage was printed.
 - A reverse lookup that failed, such as a resolver timeout, is no longer cached as an address without a name. Only an answer that the name does not exist is.
 - IPv6 addresses outside `2000::/3`, such as the deprecated site-local `fec0::/10` and the IPv4-compatible `::/96`, are no longer public. A NAT64 address in `64:ff9b::/96` is judged by the IPv4 address it carries.
+- On a narrow screen the page no longer runs past its right edge, and the error page wraps a long value instead of letting it run out of its card.
 - A reload that failed after a download is tried again on the next check. MaxMind answers that one with `304`, so the new file used to wait unloaded until the next rebuild or a restart.
 
 ## 2.0.7 - 2026-12-15
