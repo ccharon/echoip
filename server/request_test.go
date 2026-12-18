@@ -322,7 +322,9 @@ func prefixes(ss []string) []netip.Prefix {
 // A value that is no address is told apart from an address that is not public,
 // and the value is quoted so a newline in it stays visible.
 func TestIPFromRequestRefusesInvalid(t *testing.T) {
-	for _, v := range []string{"foo", "1.2.3", "10.0.0.1%0aforged"} {
+	// net/url drops a pair with a semicolon, which must not fall back to the
+	// caller's own address.
+	for _, v := range []string{"foo", "1.2.3", "10.0.0.1%0aforged", "8.8.8.8;x"} {
 		u, err := url.Parse("http://203.0.113.9:9999?ip=" + v)
 		if err != nil {
 			t.Fatal(err)
@@ -338,6 +340,49 @@ func TestIPFromRequestRefusesInvalid(t *testing.T) {
 		}
 		if strings.Contains(e.detail, "\n") {
 			t.Errorf("%s: detail carries a raw newline: %q", v, e.detail)
+		}
+	}
+}
+
+// A pair that net/url refuses elsewhere in the query leaves a valid ip alone,
+// and one that may be ip is refused rather than skipped.
+func TestIPParam(t *testing.T) {
+	tooMany := strings.Repeat("&", 10000)
+	tests := []struct {
+		query string
+		want  string
+		ok    bool
+	}{
+		{"ip=8.8.8.8", "8.8.8.8", true},
+		{"%69p=8.8.8.8", "8.8.8.8", true},
+		{"ip=1.1.1.1&ip=2.2.2.2", "1.1.1.1", true},
+		{"ip=8.8.8.8&a;b", "8.8.8.8", true},
+		{"a;b&ip=8.8.8.8", "8.8.8.8", true},
+		{"ip=8.8.8.8&%zz=1", "8.8.8.8", true},
+		{"a;b&%69p=8%2E8.8.8", "8.8.8.8", true},
+		{"ip=8.8.8.8;x", "", false},
+		{"%69p=8.8.8.8;x", "", false},
+		{"x=1;ip=8.8.8.8", "", false},
+		{"ip=8.8.8.8%zz", "", false},
+		{"ip;x", "", false},
+		{"ip=8.8.8.8;x&ip=1.1.1.1", "", false},
+		{"2001:4860:4860::8888%;ip", "", false},
+		// The first ip decides, as with net/url.
+		{"ip=1.1.1.1&ip=8.8.8.8;x", "1.1.1.1", true},
+		// Over the limit net/url reads nothing, and the pairs are read here.
+		{"ip=8.8.8.8" + tooMany, "8.8.8.8", true},
+		{tooMany + "ip=8.8.8.8;x", "", false},
+		{"a;b", "", true},
+		{"zip=8.8.8.8;x", "", true},
+		{"ip", "", true},
+		{"ip=", "", true},
+		{"ip=&ip=8.8.8.8", "", true},
+		{"", "", true},
+	}
+	for _, tt := range tests {
+		got, ok := ipParam(tt.query)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("ipParam(%.40q) = %q, %t, want %q, %t", tt.query, got, ok, tt.want, tt.ok)
 		}
 	}
 }
@@ -369,4 +414,45 @@ func TestSuppliedAddrDetailIsBounded(t *testing.T) {
 	if _, e := suppliedAddr("fe80::1%eth0"); e.detail != "fe80::1 is not a public address and is not looked up." {
 		t.Errorf("expected the address without its zone, got %q", e.detail)
 	}
+}
+
+// ipParam agrees with net/url on every query it reads, and never answers for
+// the caller's own address while a pair in the query may be ip.
+func FuzzIPParam(f *testing.F) {
+	for _, seed := range []string{"ip=8.8.8.8", "ip=8.8.8.8;x", "%69p=1.1.1.1", "x=1;ip=2.2.2.2", "ip=%zz", "a;b&ip=::1", "ip=&ip=1.1.1.1"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, query string) {
+		v, ok := ipParam(query)
+		parsed, err := url.ParseQuery(query)
+		if err == nil {
+			if !ok || v != parsed.Get("ip") {
+				t.Fatalf("ipParam(%q) = %q, %t, net/url reads %q", query, v, ok, parsed.Get("ip"))
+			}
+			return
+		}
+		if !ok || v != "" {
+			return
+		}
+		// Nothing was found, so up to the first ip that net/url takes, no pair
+		// may be ip in any reading.
+		for pair := range strings.SplitSeq(query, "&") {
+			readable := !strings.Contains(pair, ";")
+			key, value, _ := strings.Cut(pair, "=")
+			if _, err := url.QueryUnescape(value); err != nil {
+				readable = false
+			}
+			if unescaped, err := url.QueryUnescape(key); err != nil {
+				readable = false
+			} else if readable && unescaped == "ip" {
+				return
+			}
+			for part := range strings.SplitSeq(pair, ";") {
+				key, _, _ := strings.Cut(part, "=")
+				if unescaped, err := url.QueryUnescape(key); err == nil && unescaped == "ip" && !readable {
+					t.Fatalf("ipParam(%q) found nothing, but %q may be ip", query, pair)
+				}
+			}
+		}
+	})
 }

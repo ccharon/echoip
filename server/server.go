@@ -6,6 +6,7 @@ import (
 	"context"
 	"embed"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"time"
@@ -152,6 +153,9 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+		// What net/http reports itself, such as a failed accept, goes to the
+		// same log in the same format.
+		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelWarn),
 	}
 
 	serveErr := make(chan error, 1)

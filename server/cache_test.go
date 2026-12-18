@@ -3,11 +3,10 @@ package server
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/netip"
 	"strings"
-	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -259,51 +258,26 @@ func TestCacheLogStatsAcrossClear(t *testing.T) {
 	}
 }
 
-// lockedWriter lets the test read what a goroutine logs.
-type lockedWriter struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (w *lockedWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.buf.Write(p)
-}
-
-func (w *lockedWriter) String() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.buf.String()
-}
-
-// LogStats keeps logging at its interval and returns once ctx is done.
+// LogStats logs once per interval and returns once ctx is done. The bubble's
+// clock makes the hours pass at once.
 func TestCacheLogStatsLoop(t *testing.T) {
-	var w lockedWriter
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&w, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	synctest.Test(t, func(t *testing.T) {
+		logged := captureLog(t)
+		c := NewCache(2)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			c.LogStats(ctx, time.Hour)
+			close(done)
+		}()
 
-	c := NewCache(2)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		c.LogStats(ctx, time.Millisecond)
-		close(done)
-	}()
-
-	deadline := time.Now().Add(5 * time.Second)
-	for strings.Count(w.String(), "msg=cache") < 2 {
-		if time.Now().After(deadline) {
-			t.Fatalf("no two lines within 5s, got %q", w.String())
+		time.Sleep(2*time.Hour + time.Minute)
+		synctest.Wait()
+		if n := strings.Count(logged.String(), "msg=cache"); n != 2 {
+			t.Errorf("want 2 lines after two hours, got %d: %q", n, logged.String())
 		}
-		time.Sleep(time.Millisecond)
-	}
 
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("LogStats did not return after cancel")
-	}
+		cancel()
+		<-done
+	})
 }

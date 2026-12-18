@@ -51,7 +51,7 @@ func TestCancelledLookupIsNotCached(t *testing.T) {
 	}}
 	srv := New(cfg, &testDB{}, NewCache(10))
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/json", nil)
 

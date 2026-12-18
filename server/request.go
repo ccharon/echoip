@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -113,7 +114,11 @@ var qvalue = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 func (s *Server) ipFromRequest(r *http.Request) (netip.Addr, *appError) {
 	peer, peerErr := peerAddr(r)
 
-	if v := r.URL.Query().Get("ip"); v != "" {
+	v, ok := ipParam(r.URL.RawQuery)
+	if !ok {
+		return netip.Addr{}, newError(invalidAddress, "The ip parameter could not be read.")
+	}
+	if v != "" {
 		return suppliedAddr(v)
 	}
 
@@ -125,6 +130,59 @@ func (s *Server) ipFromRequest(r *http.Request) (netip.Addr, *appError) {
 		return netip.Addr{}, internal(peerErr)
 	}
 	return peer, nil
+}
+
+// ipParam returns the ip query parameter, the first one as net/url would
+// read it. ok is false when the first pair that may be ip cannot be read, such
+// as one with a semicolon or a broken escape: net/url drops it, and the caller
+// would get their own address for a typo. When net/url refuses the whole
+// query, for instance over its limit of parameters, the pairs are read here.
+func ipParam(rawQuery string) (v string, ok bool) {
+	query, err := url.ParseQuery(rawQuery)
+	if err == nil {
+		return query.Get("ip"), true
+	}
+	for pair := range strings.SplitSeq(rawQuery, "&") {
+		if !readable(pair) {
+			if mentionsIP(pair) {
+				return "", false
+			}
+			continue
+		}
+		key, value, _ := strings.Cut(pair, "=")
+		if key, _ = url.QueryUnescape(key); key == "ip" {
+			value, _ = url.QueryUnescape(value)
+			return value, true
+		}
+	}
+	return "", true
+}
+
+// readable reports whether net/url takes the pair: no semicolon and valid
+// escapes on both sides of the equals sign.
+func readable(pair string) bool {
+	if strings.Contains(pair, ";") {
+		return false
+	}
+	key, value, _ := strings.Cut(pair, "=")
+	_, keyErr := url.QueryUnescape(key)
+	_, valueErr := url.QueryUnescape(value)
+	return keyErr == nil && valueErr == nil
+}
+
+// mentionsIP reports whether a part of the pair has the key ip, also with
+// the semicolon read as the separator it used to be.
+func mentionsIP(pair string) bool {
+	for part := range strings.SplitSeq(pair, ";") {
+		key, _, _ := strings.Cut(part, "=")
+		if unescaped, err := url.QueryUnescape(key); err == nil {
+			key = unescaped
+		}
+		if key == "ip" {
+			return true
+		}
+	}
+	return false
 }
 
 // forwarded returns the client address a trusted peer reported, as it was
@@ -166,9 +224,8 @@ func (s *Server) lastUntrusted(lines []string) string {
 	if strings.TrimSpace(chain) == "" {
 		return ""
 	}
-	entries := strings.Split(chain, ",")
-	for i := len(entries) - 1; i >= 0; i-- {
-		entry := strings.TrimSpace(entries[i])
+	for _, entry := range slices.Backward(strings.Split(chain, ",")) {
+		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			return chain
 		}
@@ -237,9 +294,7 @@ func parseAddr(s string) (netip.Addr, bool) {
 // unless the proxy overwrites the header. It serves only without
 // TrustedProxies, where nothing tells a proxy's entry from the client's.
 func firstForwardedFor(v string) string {
-	if sep := strings.Index(v, ","); sep != -1 {
-		v = v[:sep]
-	}
+	v, _, _ = strings.Cut(v, ",")
 	return strings.TrimSpace(v)
 }
 

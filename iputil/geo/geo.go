@@ -244,10 +244,7 @@ func (d *Database) ASN(addr netip.Addr) (ASN, error) {
 		return ASN{}, err
 	}
 
-	return ASN{
-		AutonomousSystemNumber:       record.AutonomousSystemNumber,
-		AutonomousSystemOrganization: record.AutonomousSystemOrganization,
-	}, nil
+	return ASN(record), nil
 }
 
 // CityLoaded reports whether the city database file is open.

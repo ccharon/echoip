@@ -197,8 +197,8 @@ process list. They are sent as HTTP basic auth, so no URL carries them.
 downloads per day, so a finer interval buys nothing and a coarser one such as
 `48` costs little.
 
-`-u 0` leaves the database files to whoever put them there, which is what
-`make geoip-download` or a volume filled from outside does.
+`-u 0` leaves the database files to whoever put them there, such as a volume
+filled from outside.
 
 `-T` takes CIDR notation or a single address. A network with host bits set is
 refused rather than widened, so `-T 10.1.2.3/8` exits and names `10.0.0.0/8`.

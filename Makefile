@@ -1,9 +1,8 @@
 DOCKER ?= docker
 DOCKER_IMAGE ?= ccharon/echoip
-OS := $(shell uname)
-ifeq ($(OS),Linux)
-	TAR_OPTS := --wildcards
-endif
+
+.PHONY: all test test-race vet check-fmt lint vulncheck install docker-build docker-login docker-test docker-push docker-run run
+
 all: lint test install
 
 test:
@@ -27,24 +26,6 @@ vulncheck:
 
 install:
 	go install -ldflags "-X main.version=$(VERSION)" ./...
-
-databases := GeoLite2-City GeoLite2-ASN
-
-# The credentials reach curl as a config on stdin, so no command line carries
-# them. A stalled transfer is aborted, a slow one is not.
-$(databases):
-ifndef MAXMIND_ACCOUNT_ID
-	$(error MAXMIND_ACCOUNT_ID must be set. Please see https://dev.maxmind.com/geoip/updating-databases/)
-endif
-ifndef GEOIP_LICENSE_KEY
-	$(error GEOIP_LICENSE_KEY must be set. Please see https://dev.maxmind.com/geoip/updating-databases/)
-endif
-	mkdir -p data
-	@printf 'user = "%s:%s"\n' "$$MAXMIND_ACCOUNT_ID" "$$GEOIP_LICENSE_KEY" | \
-		curl -fsSL -K - --connect-timeout 10 --speed-limit 1024 --speed-time 60 "https://download.maxmind.com/geoip/databases/$@/download?suffix=tar.gz" | \
-		tar $(TAR_OPTS) --strip-components=1 -C "$(CURDIR)/data" -xzf - '*.mmdb'
-
-geoip-download: $(databases)
 
 # The classic builder does not fill BUILDPLATFORM in, and an empty value is
 # rejected.
@@ -89,4 +70,4 @@ docker-run:
 	$(DOCKER) run $(DOCKER_DATA) --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --publish 127.0.0.1:8080:8080 $(DOCKER_IMAGE)
 
 run:
-	go run ./cmd/echoip -a data/GeoLite2-ASN.mmdb -c data/GeoLite2-City.mmdb -r -C 1000 -H X-Real-IP
+	go run ./cmd/echoip -l 127.0.0.1:8080 -a data/GeoLite2-ASN.mmdb -c data/GeoLite2-City.mmdb -r -C 1000 -H X-Real-IP

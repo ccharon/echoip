@@ -143,7 +143,7 @@ func TestUpdateLeavesNoTempFiles(t *testing.T) {
 		Databases:  map[string]string{EditionASN: filepath.Join(dir, "GeoLite2-ASN.mmdb")},
 	}
 
-	if _, err := u.Update(context.Background()); err != nil {
+	if _, err := u.Update(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -195,7 +195,7 @@ func TestUpdate(t *testing.T) {
 		},
 	}
 
-	changed, err := u.Update(context.Background())
+	changed, err := u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestUpdateKeepsExistingDatabaseOnError(t *testing.T) {
 		Databases:  map[string]string{"GeoLite2-ASN": path},
 	}
 
-	_, err := u.Update(context.Background())
+	_, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -276,7 +276,7 @@ func TestUpdateErrorHidesLicenseKey(t *testing.T) {
 		Databases:  map[string]string{"GeoLite2-ASN": filepath.Join(t.TempDir(), "db.mmdb")},
 	}
 
-	_, err := u.Update(context.Background())
+	_, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -495,7 +495,7 @@ func TestRunStopsWhenNotScheduled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
-				tt.u.Run(context.Background(), func() error { return nil })
+				tt.u.Run(t.Context(), func() error { return nil })
 				close(done)
 			}()
 
@@ -585,7 +585,7 @@ func TestUpdateSendsConditionalRequest(t *testing.T) {
 	}
 
 	// The first request has nothing to compare against.
-	changed, err := u.Update(context.Background())
+	changed, err := u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +598,7 @@ func TestUpdateSendsConditionalRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changed, err = u.Update(context.Background())
+	changed, err = u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +696,7 @@ func TestUpdateRejectsWrongChecksum(t *testing.T) {
 		Databases:  map[string]string{EditionASN: path},
 	}
 
-	changed, err := u.Update(context.Background())
+	changed, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -744,7 +744,7 @@ func TestUpdateKeepsDatabaseOnWrongChecksum(t *testing.T) {
 		Databases:  map[string]string{EditionASN: path},
 	}
 
-	if _, err := u.Update(context.Background()); err == nil {
+	if _, err := u.Update(t.Context()); err == nil {
 		t.Fatal("expected error")
 	}
 
@@ -763,7 +763,7 @@ func TestChecksumErrorHidesLicenseKey(t *testing.T) {
 	u := &Updater{endpoint: "http://127.0.0.1:1", AccountID: "12345",
 		LicenseKey: "super-secret", Interval: time.Hour}
 
-	err := u.verify(context.Background(), EditionASN, []byte{1, 2, 3})
+	err := u.verify(t.Context(), EditionASN, []byte{1, 2, 3})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -793,7 +793,7 @@ func TestUpdateRefusesSchemeChange(t *testing.T) {
 		Interval:   time.Hour,
 		Databases:  map[string]string{EditionASN: filepath.Join(t.TempDir(), "db.mmdb")},
 	}
-	_, err := u.Update(context.Background())
+	_, err := u.Update(t.Context())
 	if err == nil {
 		t.Fatal("expected the redirect to be refused")
 	}
@@ -832,7 +832,7 @@ func TestUpdateFollowsSameSchemeRedirect(t *testing.T) {
 		Interval:   time.Hour,
 		Databases:  map[string]string{EditionASN: path},
 	}
-	updated, err := u.Update(context.Background())
+	updated, err := u.Update(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -846,7 +846,7 @@ func TestUpdateFollowsSameSchemeRedirect(t *testing.T) {
 func TestRequestUsesBasicAuth(t *testing.T) {
 	u := &Updater{AccountID: "12345", LicenseKey: "secret"}
 
-	req, err := u.request(context.Background(), EditionASN, "tar.gz")
+	req, err := u.request(t.Context(), EditionASN, "tar.gz")
 	if err != nil {
 		t.Fatal(err)
 	}

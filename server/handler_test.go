@@ -81,6 +81,7 @@ func httpGet(url string, acceptMediaType string, userAgent string) (string, int,
 
 func TestCLIHandlers(t *testing.T) {
 	s := httptest.NewServer(testServer().Handler())
+	t.Cleanup(s.Close)
 
 	tests := []struct {
 		url             string
@@ -118,6 +119,7 @@ func TestCLIHandlers(t *testing.T) {
 // HEAD has to answer like GET, because monitoring uses it on /health.
 func TestHeadRequests(t *testing.T) {
 	s := httptest.NewServer(testServer().Handler())
+	t.Cleanup(s.Close)
 
 	for _, path := range []string{"/health", "/", "/ip", "/json", "/country"} {
 		r, err := http.NewRequest(http.MethodHead, s.URL+path, nil)
@@ -158,6 +160,7 @@ func TestRefusedRequestIsLogged(t *testing.T) {
 	logged := captureLog(t)
 
 	s := httptest.NewServer(testServer().Handler())
+	t.Cleanup(s.Close)
 	if _, _, err := httpGet(s.URL+"/ip?ip=10.0.0.5", "", "curl/7.43.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +189,7 @@ func TestRefusedRequestNamesForwardedClient(t *testing.T) {
 
 		cfg := Config{IPHeaders: []string{"X-Real-IP"}, TrustedProxies: []netip.Prefix{netip.MustParsePrefix(tt.trusted)}}
 		s := httptest.NewServer(New(cfg, &testDB{}, NewCache(0)).Handler())
+		t.Cleanup(s.Close)
 
 		r, err := http.NewRequest(http.MethodGet, s.URL+"/nowhere", nil)
 		if err != nil {
@@ -215,6 +219,7 @@ func TestLogLineCannotBeForged(t *testing.T) {
 	logged := captureLog(t)
 
 	s := httptest.NewServer(testServer().Handler())
+	t.Cleanup(s.Close)
 	forged := "%0a2026/01/01%2000:00:00%20echoip:%20forged"
 	if _, _, err := httpGet(s.URL+"/ip?ip="+forged, "", "curl/7.43.0"); err != nil {
 		t.Fatal(err)
@@ -234,6 +239,7 @@ func TestLogLineIsBounded(t *testing.T) {
 	logged := captureLog(t)
 
 	s := httptest.NewServer(testServer().Handler())
+	t.Cleanup(s.Close)
 	if _, _, err := httpGet(s.URL+"/ip?ip="+strings.Repeat("A", 4000), "", "curl/7.43.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +269,7 @@ func TestFailedLookupIsLogged(t *testing.T) {
 
 	server := New(Config{}, &failingDB{}, NewCache(0))
 	s := httptest.NewServer(server.Handler())
+	t.Cleanup(s.Close)
 
 	out, status, err := httpGet(s.URL+"/json", "", "curl/7.43.0")
 	if err != nil {
@@ -365,6 +372,7 @@ func TestDisabledHandlers(t *testing.T) {
 
 func TestJSONHandlers(t *testing.T) {
 	s := httptest.NewServer(testServer().Handler())
+	t.Cleanup(s.Close)
 
 	tests := []struct {
 		url    string

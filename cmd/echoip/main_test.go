@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -87,6 +88,7 @@ func TestParseFlagsErrors(t *testing.T) {
 		{"-u", "24h"},
 		{"-u", "-1"},
 		{"-u", "2562048"},
+		{"-C", "-5"},
 		{"-nosuchflag"},
 		// -P is gone with the debug endpoints, and an old command line says so.
 		{"-P"},
@@ -327,5 +329,24 @@ func TestReloaderClearsCache(t *testing.T) {
 				t.Errorf("got %d reloads and %d clears, want one each", db.reloads, cache.clears)
 			}
 		})
+	}
+}
+
+// -T only limits the headers from -H, so alone it is reported.
+func TestServerConfigWarnsAboutProxiesWithoutHeaders(t *testing.T) {
+	var logged strings.Builder
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	serverConfig(&options{trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	if !strings.Contains(logged.String(), "-T has no effect without -H") {
+		t.Errorf("expected a warning, got %q", logged.String())
+	}
+
+	logged.Reset()
+	serverConfig(&options{headers: []string{"X-Real-IP"}, trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	if strings.Contains(logged.String(), "no effect") {
+		t.Errorf("expected no warning with -H, got %q", logged.String())
 	}
 }

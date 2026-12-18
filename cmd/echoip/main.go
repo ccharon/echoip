@@ -122,6 +122,8 @@ func parseFlags(args []string, output io.Writer) (*options, error) {
 		err = fmt.Errorf("-u must not be negative: %d", opts.updateHours)
 	case int64(opts.updateHours) > maxUpdateHours:
 		err = fmt.Errorf("-u must be at most %d: %d", maxUpdateHours, opts.updateHours)
+	case opts.cacheSize < 0:
+		err = fmt.Errorf("-C must not be negative: %d", opts.cacheSize)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(output, err)
@@ -190,6 +192,9 @@ func run(opts *options) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// The first signal starts the shutdown. Restoring the default handling
+	// right away lets a second one end the process while it waits.
+	context.AfterFunc(ctx, stop)
 
 	// A missing or broken database only disables the lookups that need it.
 	geoReader, err := geo.Open(opts.cityFile, opts.asnFile)
@@ -209,6 +214,11 @@ func run(opts *options) error {
 		// background. Only those that do not are worth holding up the start.
 		if editions := unloaded(geoReader, updater.Databases); len(editions) > 0 {
 			fetch(ctx, updater, editions, reload)
+			// A signal during the download ends the start here.
+			if ctx.Err() != nil {
+				slog.Info("shutdown complete")
+				return nil
+			}
 		}
 		slog.Info("checking GeoIP databases periodically", "interval", updater.Interval)
 		go updater.Run(ctx, reload)
@@ -255,7 +265,8 @@ func fetch(ctx context.Context, updater *maxmind.Updater, editions []string, rel
 	}
 	slog.Info("downloading GeoIP databases", "editions", strings.Join(editions, ", "))
 	changed, err := updater.Update(ctx)
-	if err != nil {
+	// A signal during the download is a shutdown, not a failure.
+	if err != nil && ctx.Err() == nil {
 		slog.Error("GeoIP update failed", "error", err)
 	}
 	if changed {
@@ -314,6 +325,10 @@ func serverConfig(opts *options) server.Config {
 	if opts.reverseLookup {
 		slog.Info("reverse lookup enabled")
 		cfg.LookupAddr = iputil.LookupAddr
+	}
+
+	if len(opts.trustedProxies) > 0 && len(opts.headers) == 0 {
+		slog.Warn("-T has no effect without -H", "proxies", prefixList(opts.trustedProxies))
 	}
 
 	if len(opts.headers) > 0 {
