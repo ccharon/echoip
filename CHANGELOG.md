@@ -5,6 +5,7 @@
 ### Changed
 
 - The image is about a third smaller. The binary is built without its symbol table and debug data, stack traces still name functions and lines.
+- The image is built without the HTTP/2 code of `net/http`. The server only spoke HTTP/1.1 without TLS anyway, so only the MaxMind download now uses HTTP/1.1 instead of HTTP/2.
 - The GeoIP databases are read with maxminddb-golang directly, which geoip2-golang only wrapped. Only the fields the service answers with are decoded. A database of the wrong type, such as the ASN file given to `-c`, is refused when it is opened and reported at start, and with `-u` downloaded again over the wrong file. Every lookup in it used to fail.
 
 ## 2.0.7 - 2026-12-15
