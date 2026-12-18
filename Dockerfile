@@ -17,8 +17,10 @@ ARG VERSION=dev
 
 # Must build without cgo because libc is unavailable in runtime image
 ENV CGO_ENABLED=0
-# -trimpath keeps the builder paths out of the binary.
-RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-X main.version=$VERSION" -o /out/echoip ./cmd/echoip
+# -trimpath keeps the builder paths out of the binary. -s -w leave out the
+# symbol table and the DWARF debug data, a third of its size. Stack traces and
+# profiles still name functions and lines, which come from the pclntab.
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/echoip ./cmd/echoip
 
 # The runtime image has no shell to create the data directory, and the
 # unprivileged user needs to own it.
