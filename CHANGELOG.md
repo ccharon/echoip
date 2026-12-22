@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A database that fails to download no longer keeps the other one from being fetched. A failing ASN download used to leave the city database out as well.
+- A new database is loaded even when syncing its directory to disk fails. It used to wait unloaded until the next rebuild or a restart, because MaxMind answers the next check with `304`.
+
 ## 2.1.0 - 2026-12-18
 
 ### Breaking

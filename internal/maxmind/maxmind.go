@@ -180,7 +180,8 @@ func (u *Updater) nextRefresh() time.Duration {
 
 // Update fetches every configured database and reports whether any of them
 // changed. A database that MaxMind has not rebuilt since the last check is
-// left alone.
+// left alone. One that fails does not keep the others from being fetched, and
+// a change is reported beside the error.
 func (u *Updater) Update(ctx context.Context) (bool, error) {
 	changed, err := u.update(ctx)
 	u.failed.Store(err != nil)
@@ -189,14 +190,21 @@ func (u *Updater) Update(ctx context.Context) (bool, error) {
 
 func (u *Updater) update(ctx context.Context) (bool, error) {
 	changed := false
+	var errs []error
 	for _, edition := range slices.Sorted(maps.Keys(u.Databases)) {
-		updated, err := u.download(ctx, edition, u.Databases[edition])
-		if err != nil {
-			return changed, fmt.Errorf("downloading %s: %w", edition, err)
+		// A shutdown fails every download that would follow.
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
 		}
+		// A download can replace the file and still fail, see syncDir.
+		updated, err := u.download(ctx, edition, u.Databases[edition])
 		changed = changed || updated
+		if err != nil {
+			errs = append(errs, fmt.Errorf("downloading %s: %w", edition, err))
+		}
 	}
-	return changed, nil
+	return changed, errors.Join(errs...)
 }
 
 // Run checks the databases every Interval until ctx is done and calls onUpdate
@@ -280,7 +288,7 @@ func (u *Updater) refresh(ctx context.Context, onUpdate func() error) bool {
 		slog.Error("GeoIP update failed", "error", updateErr)
 	}
 
-	// An edition that was replaced before a later one failed is loaded all the
+	// An edition that was replaced while another one failed is loaded all the
 	// same, so it does not wait on disk until a check succeeds as a whole. A
 	// reload that failed before is tried again whatever this check brought.
 	if changed || u.reloadPending.Load() {
