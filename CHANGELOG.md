@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- 6to4 and Teredo addresses are judged by the IPv4 address they carry, like NAT64 ones, so `2002:a00:1::1` is no longer public. `192.88.99.0/24`, the deprecated 6to4 relay prefix, is not public either.
+
 ### Fixed
 
+- `-T` matches a link-local proxy. Its address carries a zone, such as `fe80::1%eth0`, and its headers were ignored without a message.
 - A database that fails to download no longer keeps the other one from being fetched. A failing ASN download used to leave the city database out as well.
 - A new database is loaded even when syncing its directory to disk fails. It used to wait unloaded until the next rebuild or a restart, because MaxMind answers the next check with `304`.
 

@@ -201,6 +201,9 @@ func TestTrustedProxies(t *testing.T) {
 		{"10.1.0.2:1234", []string{"10.0.0.2/32"}, "10.1.0.2"},
 		{"[2001:db8::1]:1234", []string{"2001:db8::/32"}, "1.3.3.7"},
 		{"[2001:db8::1]:1234", []string{"10.0.0.0/8"}, "2001:db8::1"},
+		// A link-local peer comes with its zone, which a network does not have.
+		{"[fe80::1%eth0]:1234", []string{"fe80::/10"}, "1.3.3.7"},
+		{"[fe80::1%eth0]:1234", []string{"10.0.0.0/8"}, "fe80::1%eth0"},
 	}
 
 	for _, tt := range tests {
@@ -245,6 +248,7 @@ func TestForwardedForWithTrustedProxies(t *testing.T) {
 		{"several lines, client in the first", "10.0.0.2:1234", trusted, nil, []string{"1.3.3.7", "10.0.0.9, 10.0.0.5"}, "1.3.3.7"},
 		{"entry with a port", "10.0.0.2:1234", trusted, nil, []string{"8.8.8.8, 1.3.3.7:4711, 10.0.0.9:80"}, "1.3.3.7"},
 		{"IPv6 entries", "[2001:db8::1]:1234", trusted, nil, []string{"8.8.8.8, 2606:4700:4700::1111, [2001:db8::5]:443"}, "2606:4700:4700::1111"},
+		{"entry with a zone", "10.0.0.2:1234", []string{"10.0.0.0/8", "fe80::/10"}, nil, []string{"8.8.8.8, 1.3.3.7, fe80::9%eth0"}, "1.3.3.7"},
 		{"IPv4-mapped entries", "10.0.0.2:1234", trusted, nil, []string{"8.8.8.8, ::ffff:1.3.3.7, ::ffff:10.0.0.9"}, "1.3.3.7"},
 		{"all entries trusted fall back to the peer", "10.0.0.2:1234", trusted, nil, []string{"10.0.0.5, 10.0.0.9"}, "10.0.0.2"},
 		{"all entries trusted fall back to the next header", "10.0.0.2:1234", trusted, []string{"X-Forwarded-For", "X-Real-IP"}, []string{"10.0.0.5, 10.0.0.9"}, "4.2.4.2"},

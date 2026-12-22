@@ -34,6 +34,7 @@ var notGloballyReachable = []netip.Prefix{
 	netip.MustParsePrefix("100.64.0.0/10"),   // shared address space, carrier grade NAT
 	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
 	netip.MustParsePrefix("192.0.2.0/24"),    // documentation
+	netip.MustParsePrefix("192.88.99.0/24"),  // 6to4 relay anycast, deprecated
 	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
 	netip.MustParsePrefix("198.51.100.0/24"), // documentation
 	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
@@ -53,6 +54,27 @@ var globalUnicast = netip.MustParsePrefix("2000::/3")
 // last four bytes. It reaches what that address reaches.
 var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
+// The tunnel prefixes carry the IPv4 address of the client as well: 6to4 right
+// after the prefix, Teredo in the last four bytes with every bit inverted.
+var (
+	sixToFour = netip.MustParsePrefix("2002::/16")
+	teredo    = netip.MustParsePrefix("2001::/32")
+)
+
+// embedded returns the IPv4 address a transition address carries.
+func embedded(addr netip.Addr) (netip.Addr, bool) {
+	b := addr.As16()
+	switch {
+	case nat64.Contains(addr):
+		return netip.AddrFrom4([4]byte(b[12:])), true
+	case sixToFour.Contains(addr):
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	case teredo.Contains(addr):
+		return netip.AddrFrom4([4]byte{^b[12], ^b[13], ^b[14], ^b[15]}), true
+	}
+	return netip.Addr{}, false
+}
+
 // Public reports whether addr is a globally reachable unicast address, which
 // is what the service answers for.
 func Public(addr netip.Addr) bool {
@@ -65,9 +87,8 @@ func Public(addr netip.Addr) bool {
 	addr = addr.Unmap()
 
 	if addr.Is6() {
-		if nat64.Contains(addr) {
-			b := addr.As16()
-			return Public(netip.AddrFrom4([4]byte(b[12:])))
+		if v4, ok := embedded(addr); ok {
+			return Public(v4)
 		}
 		if !globalUnicast.Contains(addr) {
 			return false
