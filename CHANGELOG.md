@@ -5,6 +5,7 @@
 ### Changed
 
 - 6to4 and Teredo addresses are judged by the IPv4 address they carry, like NAT64 ones, so `2002:a00:1::1` is no longer public. `192.88.99.0/24`, the deprecated 6to4 relay prefix, is not public either.
+- maxminddb-golang 2.10.0.
 
 ### Fixed
 
