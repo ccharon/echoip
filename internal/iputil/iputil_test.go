@@ -13,11 +13,13 @@ func TestPublic(t *testing.T) {
 		{"1.2.3.4", true},
 		{"203.0.114.1", true},
 		{"2606:4700:4700::1111", true},
-		// Transition mechanisms stay reachable, so they stay public.
-		{"2002:0a00:0001::1", true},
+		// A transition address reaches what the IPv4 address in it reaches.
+		{"2002:808:808::1", true},
+		{"2002:a00:1::1", false},
+		{"2002:7f00:1::1", false},
+		{"2001:0:4136:e378:8000:63bf:f7f7:f7f7", true},  // 8.8.8.8 inverted
+		{"2001:0:4136:e378:8000:63bf:f5ff:fffe", false}, // 10.0.0.1 inverted
 		{"64:ff9b::808:808", true},
-		{"2001::1", true},
-		// NAT64 reaches what the IPv4 address in it reaches.
 		{"64:ff9b::a00:1", false},
 		{"64:ff9b::7f00:1", false},
 		// Outside 2000::/3 nothing is assigned for global unicast.
@@ -35,6 +37,7 @@ func TestPublic(t *testing.T) {
 		{"172.16.0.1", false},
 		{"192.0.0.1", false},
 		{"192.0.2.1", false},
+		{"192.88.99.1", false},
 		{"192.168.1.1", false},
 		{"198.18.0.1", false},
 		{"198.51.100.1", false},

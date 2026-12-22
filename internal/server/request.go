@@ -243,8 +243,11 @@ func (s *Server) trusts(peer netip.Addr) bool {
 	return len(s.cfg.TrustedProxies) == 0 || s.isTrustedProxy(peer)
 }
 
-// isTrustedProxy reports whether addr lies in TrustedProxies.
+// isTrustedProxy reports whether addr lies in TrustedProxies. A link-local peer
+// carries the zone it connected through, and a prefix, which has none, contains
+// no address with a zone.
 func (s *Server) isTrustedProxy(addr netip.Addr) bool {
+	addr = addr.WithZone("")
 	for _, prefix := range s.cfg.TrustedProxies {
 		if prefix.Contains(addr) {
 			return true

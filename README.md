@@ -200,6 +200,7 @@ filled from outside.
 
 `-T` takes CIDR notation or a single address. A network with host bits set is
 refused rather than widened, so `-T 10.1.2.3/8` exits and names `10.0.0.0/8`.
+The zone of a link-local address is ignored, so it matches on every interface.
 
 `X-Forwarded-For` lists one address per hop, each proxy appending on the
 right. With `-T` it is read from the right, across all its header lines, and
