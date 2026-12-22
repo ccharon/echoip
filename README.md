@@ -125,12 +125,12 @@ negotiate like `/` does: JSON when `Accept` prefers it, text for a CLI client
 or `text/plain`, the error page otherwise.
 
 ```
-$ curl echoip.example.com/country?ip=10.0.0.5
+$ curl "echoip.example.com/country?ip=10.0.0.5"
 error: 10.0.0.5 is not a public address and is not looked up.
 ```
 
 ```
-$ curl echoip.example.com/json?ip=10.0.0.5
+$ curl "echoip.example.com/json?ip=10.0.0.5"
 {
   "type": "https://github.com/ccharon/echoip#not-public-address",
   "title": "Address is not public",

@@ -28,8 +28,11 @@
             return `/${path}${query}`;
         }
 
+        // Quoted, because zsh takes the ? for a pattern. Double quotes also work
+        // in cmd.exe. Inside them a shell may still expand an exclamation mark,
+        // which encodeURIComponent leaves alone.
         function render() {
-            command.textContent = `curl -L ${host}${request()}`;
+            command.textContent = `curl -L "${host}${request().replaceAll("!", "%21")}"`;
             output.textContent = preview();
         }
 
