@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -14,13 +15,16 @@ import (
 // response.
 const lookupAddrTimeout = 2 * time.Second
 
+// resolve is replaced in tests.
+var resolve = net.DefaultResolver.LookupAddr
+
 // LookupAddr returns the hostname of addr, without the trailing dot of the
 // resolver answer.
 func LookupAddr(ctx context.Context, addr netip.Addr) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, lookupAddrTimeout)
 	defer cancel()
 
-	names, err := net.DefaultResolver.LookupAddr(ctx, addr.String())
+	names, err := resolve(ctx, addr.String())
 	if err != nil || len(names) == 0 {
 		return "", err
 	}
@@ -39,10 +43,24 @@ var notGloballyReachable = []netip.Prefix{
 	netip.MustParsePrefix("198.51.100.0/24"), // documentation
 	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
 	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, holds the broadcast address
-	netip.MustParsePrefix("2001:2::/48"),     // benchmarking
 	netip.MustParsePrefix("2001:db8::/32"),   // documentation
 	netip.MustParsePrefix("3fff::/20"),       // documentation
 }
+
+// Within protocolAssignments the IANA special-purpose registry lists only
+// protocolReachable as globally reachable. Teredo is judged by embedded.
+var (
+	protocolAssignments = netip.MustParsePrefix("2001::/23")
+	protocolReachable   = []netip.Prefix{
+		netip.MustParsePrefix("2001:1::1/128"),   // port control protocol anycast
+		netip.MustParsePrefix("2001:1::2/128"),   // TURN anycast
+		netip.MustParsePrefix("2001:1::3/128"),   // DNS-SD service registration anycast
+		netip.MustParsePrefix("2001:3::/32"),     // AMT
+		netip.MustParsePrefix("2001:4:112::/48"), // AS112
+		netip.MustParsePrefix("2001:20::/28"),    // ORCHIDv2
+		netip.MustParsePrefix("2001:30::/28"),    // drone remote identification
+	}
+)
 
 // globalUnicast holds every IPv6 address that is assigned for global unicast.
 // The rest, such as the deprecated site-local fec0::/10, the IPv4-compatible
@@ -92,6 +110,9 @@ func Public(addr netip.Addr) bool {
 		}
 		if !globalUnicast.Contains(addr) {
 			return false
+		}
+		if protocolAssignments.Contains(addr) {
+			return slices.ContainsFunc(protocolReachable, func(p netip.Prefix) bool { return p.Contains(addr) })
 		}
 	}
 
