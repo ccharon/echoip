@@ -190,7 +190,7 @@ func TestServerConfig(t *testing.T) {
 		trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
 		reverseLookup:  true,
 		cityFile:       "data/GeoLite2-City.mmdb",
-	})
+	}, &maxmind.Updater{})
 
 	if cfg.LookupAddr == nil {
 		t.Error("expected the reverse lookup to be set")
@@ -202,7 +202,7 @@ func TestServerConfig(t *testing.T) {
 		t.Errorf("City = %t, ASN = %t, want only the configured city database", cfg.City, cfg.ASN)
 	}
 
-	if cfg = serverConfig(&options{}); cfg.LookupAddr != nil {
+	if cfg = serverConfig(&options{}, &maxmind.Updater{}); cfg.LookupAddr != nil {
 		t.Error("expected no reverse lookup")
 	}
 }
@@ -339,13 +339,13 @@ func TestServerConfigWarnsAboutProxiesWithoutHeaders(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	serverConfig(&options{trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	serverConfig(&options{trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}, &maxmind.Updater{})
 	if !strings.Contains(logged.String(), "-T has no effect without -H") {
 		t.Errorf("expected a warning, got %q", logged.String())
 	}
 
 	logged.Reset()
-	serverConfig(&options{headers: []string{"X-Real-IP"}, trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	serverConfig(&options{headers: []string{"X-Real-IP"}, trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}, &maxmind.Updater{})
 	if strings.Contains(logged.String(), "no effect") {
 		t.Errorf("expected no warning with -H, got %q", logged.String())
 	}

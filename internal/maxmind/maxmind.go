@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -284,7 +285,8 @@ func (u *Updater) wait(failures int) time.Duration {
 // refresh runs one check and reports whether it succeeded.
 func (u *Updater) refresh(ctx context.Context, onUpdate func() error) bool {
 	changed, updateErr := u.Update(ctx)
-	if updateErr != nil {
+	// A signal during the check is a shutdown, not a failure.
+	if updateErr != nil && ctx.Err() == nil {
 		slog.Error("GeoIP update failed", "error", updateErr)
 	}
 
@@ -321,11 +323,12 @@ func (u *Updater) download(ctx context.Context, edition, path string) (bool, err
 		return false, withoutURL(err)
 	}
 
-	// The modification time of the file on disk is the last time this edition
-	// was confirmed current, which is what the condition compares against. An
-	// unusable file is fetched again whatever its age.
-	if fi, err := os.Stat(path); err == nil && !u.isUnusable(edition) {
-		req.Header.Set("If-Modified-Since", fi.ModTime().UTC().Format(http.TimeFormat))
+	// A build can be dated before the last check and published after it, so the
+	// condition is the date of the file on disk.
+	if !u.isUnusable(edition) {
+		if modified := readLastModified(path); modified != "" {
+			req.Header.Set("If-Modified-Since", modified)
+		}
 	}
 
 	resp, err := client.Do(req)
@@ -363,14 +366,59 @@ func (u *Updater) download(ctx context.Context, edition, path string) (bool, err
 		return false, err
 	}
 
+	// Removed first, so a crash leaves no date rather than a wrong one.
+	_ = os.Remove(lastModifiedPath(path))
 	if err := os.Rename(tmp, path); err != nil {
 		return false, err
 	}
 	u.repaired(edition)
 
+	// Without the date the next check only downloads the edition again.
+	if err := writeLastModified(path, resp.Header.Get("Last-Modified")); err != nil {
+		slog.Warn("recording the date of a GeoIP database failed", "error", err)
+	}
+
 	// Without this the rename may not survive a crash. The new file is in
 	// place either way.
 	return true, syncDir(filepath.Dir(path))
+}
+
+// lastModifiedPath names the file that holds the Last-Modified date of path.
+func lastModifiedPath(path string) string {
+	return path + ".last-modified"
+}
+
+// writeLastModified records the date of the database at path. The size beside
+// it reveals a database that something else put there.
+func writeLastModified(path, modified string) error {
+	if _, err := http.ParseTime(modified); err != nil {
+		return fmt.Errorf("unusable Last-Modified date: %w", err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(lastModifiedPath(path), fmt.Appendf(nil, "%d %s\n", fi.Size(), modified), 0o644)
+}
+
+// readLastModified returns the date recorded for the database at path, if any.
+func readLastModified(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	b, err := os.ReadFile(lastModifiedPath(path))
+	if err != nil {
+		return ""
+	}
+	size, modified, _ := strings.Cut(strings.TrimSpace(string(b)), " ")
+	if size != strconv.FormatInt(fi.Size(), 10) {
+		return ""
+	}
+	if _, err := http.ParseTime(modified); err != nil {
+		return ""
+	}
+	return modified
 }
 
 // boundedReader fails once more than limit bytes have been read. Cutting the
