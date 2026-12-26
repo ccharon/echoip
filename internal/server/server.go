@@ -51,18 +51,13 @@ const (
 	shutdownTimeout = 10 * time.Second
 )
 
-// maxHeaderBytes caps the request line and the headers. The default is a
-// megabyte per connection, and nothing this service answers needs more than a
-// browser sends. net/http reads up to 4 KiB beyond this for its buffer, so a
-// request is refused at 12 KiB.
+// maxHeaderBytes caps the request line and the headers. net/http reads up to 4
+// KiB beyond this for its buffer, so a request is refused at 12 KiB.
 const maxHeaderBytes = 8 << 10
 
-// maxLookups caps the reverse lookups in flight. ?ip= lets a caller name any
-// public address, so without a cap each request could hold a resolver query
-// for up to its two second deadline. A lookup usually answers in tens of
-// milliseconds, so 64 at once is over a thousand fresh addresses per second,
-// far beyond normal use. Over the cap the hostname is left out rather than
-// queued.
+// maxLookups caps the reverse lookups in flight, because each request with
+// ?ip= could hold a resolver query until its deadline. Over the cap the
+// hostname is left out.
 const maxLookups = 64
 
 // Config holds the options that stay fixed while the server runs.

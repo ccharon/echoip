@@ -90,7 +90,7 @@ func TestParseFlagsErrors(t *testing.T) {
 		{"-u", "2562048"},
 		{"-C", "-5"},
 		{"-nosuchflag"},
-		// -P is gone with the debug endpoints, and an old command line says so.
+		// The service has no debug endpoints, so -P is unknown.
 		{"-P"},
 		{"leftover-argument"},
 	}

@@ -59,26 +59,22 @@ func (s *Server) newResponse(r *http.Request, hostname bool) (Response, *appErro
 		complete := hostname || s.cfg.LookupAddr == nil
 		var skipped bool
 		response, skipped = s.lookup(r.Context(), addr, complete)
-		// A client that left may have cut the reverse lookup short, and a
-		// skipped one would leave the hostname out for as long as the entry
-		// lives.
+		// A client that left may have cut the reverse lookup short. Without
+		// the hostname the response is not cached.
 		if complete && !skipped && r.Context().Err() == nil {
 			s.cache.set(gen, addr, response)
 		}
 	}
 
-	// The user agent belongs to the request, not to the address, so it is
-	// never cached.
+	// The user agent belongs to the request, so it is never cached.
 	response.UserAgent = userAgentFromRequest(r)
 
 	return response, nil
 }
 
 // lookup gathers what the databases and, with hostname, the resolver know
-// about addr. A lookup that fails leaves its fields empty, which is what a
-// missing database gives as well. skipped reports a reverse lookup that did
-// not run because maxLookups were in flight, or that failed for a reason that
-// may be gone on the next request.
+// about addr. A failed lookup leaves its fields empty. skipped reports a
+// reverse lookup that may succeed on the next request.
 func (s *Server) lookup(ctx context.Context, addr netip.Addr, hostname bool) (response Response, skipped bool) {
 	// An address the database does not hold is no error, so a failure here
 	// means the file itself is unreadable and the operator wants to know.
@@ -120,10 +116,8 @@ func (s *Server) lookup(ctx context.Context, addr netip.Addr, hostname bool) (re
 }
 
 // lookupAddr resolves the hostname of addr unless maxLookups are in flight.
-// A saturated request is not logged, since a caller could flood the log with
-// them; the missing hostname is the same as when the resolver fails. Only an
-// answer that the address has no name is final. A resolver that failed or
-// timed out counts as skipped, so the answer without the name is not cached.
+// That case is not logged, since a caller could flood the log. Only an answer
+// that the address has no name is final, any other failure counts as skipped.
 func (s *Server) lookupAddr(ctx context.Context, addr netip.Addr) (name string, skipped bool) {
 	select {
 	case s.lookups <- struct{}{}:

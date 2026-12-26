@@ -144,8 +144,7 @@ func TestCacheDisabled(t *testing.T) {
 	}
 }
 
-// A read has to spare its entry from the next eviction, which is the whole
-// difference between this cache and one that drops in insertion order.
+// A read has to spare its entry from the next eviction.
 func TestCacheEvictsLeastRecentlyRead(t *testing.T) {
 	c := NewCache(3)
 
@@ -176,8 +175,7 @@ func TestCacheEvictsLeastRecentlyRead(t *testing.T) {
 	}
 }
 
-// A capacity of zero is the documented way to switch the cache off, so it is
-// valid rather than refused.
+// A capacity of zero switches the cache off, so it is valid.
 func TestCacheZeroCapacityIsValid(t *testing.T) {
 	c := NewCache(0)
 	if got := c.stats().Capacity; got != 0 {

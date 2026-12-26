@@ -34,9 +34,8 @@ const (
 
 const defaultEndpoint = "https://download.maxmind.com/geoip/databases"
 
-// Credentials and the signed URL a redirect leads to have no business on a
-// plain connection, so a hop that leaves the scheme of the first request is
-// refused.
+// A redirect must not carry the credentials or the signed URL over a plain
+// connection, so one that changes the scheme is refused.
 var client = &http.Client{
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
@@ -50,7 +49,7 @@ var client = &http.Client{
 }
 
 const (
-	// Bounds the extracted database. GeoLite2-City is around 70 MB.
+	// Bounds the extracted database.
 	maxDatabaseSize = 1 << 29
 
 	// Bounds the bytes read from the archive. It holds the database, which
@@ -123,10 +122,9 @@ func (u *Updater) Stale() bool {
 	return u.oldest() >= u.Interval
 }
 
-// Invalidate marks the file of an edition as unusable until it has been
-// downloaded again. Its modification time says nothing about its content after
-// a crash, so the next download leaves out the condition, which MaxMind would
-// answer with 304 and leave the file broken for good.
+// Invalidate marks the file of an edition as unusable until it is downloaded
+// again. The next download is unconditional, because a 304 would leave the
+// file broken.
 func (u *Updater) Invalidate(edition string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -180,9 +178,8 @@ func (u *Updater) nextRefresh() time.Duration {
 }
 
 // Update fetches every configured database and reports whether any of them
-// changed. A database that MaxMind has not rebuilt since the last check is
-// left alone. One that fails does not keep the others from being fetched, and
-// a change is reported beside the error.
+// changed. One that fails does not keep the others from being fetched, and a
+// change is reported beside the error.
 func (u *Updater) Update(ctx context.Context) (bool, error) {
 	changed, err := u.update(ctx)
 	u.failed.Store(err != nil)
@@ -209,10 +206,8 @@ func (u *Updater) update(ctx context.Context) (bool, error) {
 }
 
 // Run checks the databases every Interval until ctx is done and calls onUpdate
-// after new data. Stale databases are checked right away, unless the last
-// Update failed or the caller's reload after it did: then that attempt counts
-// as the first failed check, so a caller that has just tried does not try
-// again at once, and does not wait a whole Interval either.
+// after new data. Stale ones are checked right away, unless the last Update or
+// the reload after it failed, which counts as the first failed check.
 func (u *Updater) Run(ctx context.Context, onUpdate func() error) {
 	if !u.Scheduled() {
 		return
@@ -290,9 +285,8 @@ func (u *Updater) refresh(ctx context.Context, onUpdate func() error) bool {
 		slog.Error("GeoIP update failed", "error", updateErr)
 	}
 
-	// An edition that was replaced while another one failed is loaded all the
-	// same, so it does not wait on disk until a check succeeds as a whole. A
-	// reload that failed before is tried again whatever this check brought.
+	// A new file is loaded even when another edition failed. A reload that
+	// failed before is tried again.
 	if changed || u.reloadPending.Load() {
 		if err := onUpdate(); err != nil {
 			u.RetryReload()
@@ -345,9 +339,7 @@ func (u *Updater) download(ctx context.Context, edition, path string) (bool, err
 		return false, fmt.Errorf("unexpected status: %s", resp.Status)
 	}
 
-	// The database is put next to its destination and only moved into place
-	// once the archive it came from matches the checksum MaxMind publishes for
-	// it.
+	// Moved into place only after the archive matches MaxMind's checksum.
 	body := &boundedReader{r: resp.Body, limit: cmp.Or(u.archiveLimit, maxArchiveSize)}
 	sum := sha256.New()
 	tmp, err := extract(io.TeeReader(body, sum), edition+".mmdb", path)
@@ -443,8 +435,7 @@ func (b *boundedReader) Read(p []byte) (int, error) {
 }
 
 // request builds an authenticated GET for one file of an edition. The
-// credentials go in a header, so they stay out of the URL a log or an error
-// might carry.
+// credentials go in a header, which keeps them out of URLs in logs and errors.
 func (u *Updater) request(ctx context.Context, edition, suffix string) (*http.Request, error) {
 	target := cmp.Or(u.endpoint, defaultEndpoint) + "/" + url.PathEscape(edition) + "/download?suffix=" + url.QueryEscape(suffix)
 

@@ -17,7 +17,8 @@
 - `docker-compose.yml` limits the container log to three files of 10 MB.
 - `nginx.conf` counts IPv6 callers per `/64` and limits `/health`.
 - 6to4 and Teredo addresses are judged by the IPv4 address they carry, like NAT64 ones, so `2002:a00:1::1` is no longer public. `192.88.99.0/24`, the deprecated 6to4 relay prefix, is not public either.
-- maxminddb-golang 2.10.0.
+- maxminddb-golang is updated to 2.10.0.
+- The page title separates the host name with a plain hyphen.
 
 ### Fixed
 
@@ -193,7 +194,7 @@
 
 ### Documentation
 
-- `nginx.conf` and `screenshot.png` are in the repository root. The nginx example is a file nginx can read, with its prose in the comments.
+- `nginx.conf` and `screenshot.png` are in the repository root. The nginx example is a file nginx can read, with its text in the comments.
 - The README states that 2.0.1 and 2.0.2 carry breaking changes despite being minor releases.
 
 ## 2.0.1 - 2026-09-20

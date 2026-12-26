@@ -124,11 +124,11 @@ both with an `Allow` header.
 
 ## Errors
 
-A failure comes in the format a success on the same request would have come
-in. `/json` and `/health` answer with problem details after RFC 9457, `/ip`
-and the field endpoints with one line of text, and `/` and unknown paths
-negotiate like `/` does: JSON when `Accept` prefers it, text for a CLI client
-or `text/plain`, the error page otherwise.
+A failure comes in the format of a success on the same request. `/json` and
+`/health` answer with problem details after RFC 9457. `/ip` and the field
+endpoints answer with one line of text. `/` and unknown paths answer with JSON
+when `Accept` prefers it, with text for a CLI client or `text/plain`, and with
+the error page otherwise.
 
 ```
 $ curl "https://echoip.example.com/country?ip=10.0.0.5"
@@ -194,12 +194,11 @@ out with `-u 0`, where no updater runs, and while a check is running.
 and `-H X-Real-IP` in its `ENTRYPOINT`, so the table describes the binary.
 
 `-c` and `-a` also tell the updater where to write. The credentials are read
-from the environment rather than from flags, because flags are visible in the
-process list. They are sent as HTTP basic auth, so no URL carries them.
+from the environment, because flags are visible in the process list. They are
+sent as HTTP basic auth, so no URL carries them.
 
 `-u` counts whole hours. MaxMind rebuilds GeoLite2 twice a week and limits
-downloads per day, so a finer interval buys nothing and a coarser one such as
-`48` costs little.
+downloads per day, so an interval below `24` rarely brings new data.
 
 `-u 0` leaves the database files to whoever put them there, such as a volume
 filled from outside. Two rules apply then:
@@ -222,7 +221,7 @@ MaxMind gave it, which the next check sends back. Without it the next check
 downloads the database again.
 
 `-T` takes CIDR notation or a single address. A network with host bits set is
-refused rather than widened, so `-T 10.1.2.3/8` exits and names `10.0.0.0/8`.
+refused, so `-T 10.1.2.3/8` exits and names `10.0.0.0/8`.
 The zone of a link-local address is ignored, so it matches on every interface.
 
 `X-Forwarded-For` lists one address per hop, each proxy appending on the
@@ -241,7 +240,7 @@ The service answers unauthenticated requests from anyone.
 | A caller cannot aim the service at an address | It answers from the GeoIP databases and connects to nothing a caller names. With `-r` it asks its own resolver for the hostname, and the updater only reaches MaxMind. |
 | Only public addresses are looked up | An address from `?ip=` or from a trusted header is refused with `400` unless it is globally reachable. The address the connection came from is always answered for. |
 | Security headers on every answer of the service | `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cache-Control: no-store`. A request that Go's HTTP server refuses itself, such as one with oversized headers (`431`) or without `Host` (`400`), gets a bare answer. |
-| Content Security Policy by hash | Inline script and style are allowed by their SHA-256 hash rather than by `unsafe-inline`. |
+| Content Security Policy by hash | Inline script and style are allowed by their SHA-256 hash. |
 | Database downloads are verified | Each archive is checked against the SHA-256 checksum MaxMind publishes for it. |
 | Requests are bounded | Headers are refused at 12 KiB, and an error quotes at most 128 bytes of what the caller sent. |
 | The map waits for a click | The page contacts no third party by itself. OpenStreetMap sees the visitor's address and the location only after "Load map". |
@@ -257,7 +256,7 @@ proxy that appends to the header, as long as every proxy in the chain is listed
 in `-T`. A proxy missing from `-T` is reported as the client.
 
 The service has no debug or admin endpoints. The cache statistics go to the
-log instead, so every path it serves is one that is meant for the public.
+log.
 
 ## Limitations
 
@@ -265,12 +264,12 @@ log instead, so every path it serves is one that is meant for the public.
   the refresh interval downloads the databases again whenever the volume is
   empty.
 - A failed check is logged and retried twice, 30 minutes apart. After that
-  the next check follows the refresh interval. The previously downloaded
-  databases stay in use.
+  the next check follows the refresh interval. The databases on disk
+  stay in use.
 - A database that is damaged after it was written and keeps its size is not
   downloaded again, because the conditional request still answers `304`. Every
   failed lookup is logged, so delete the file to force a download. A file that
-  no longer opens at all is downloaded again on the next start with `-u` above
+  does not open is downloaded again on the next start with `-u` above
   `0`.
 - `SIGTERM` and `SIGINT` stop the listener and give running requests up to 10
   seconds to finish.

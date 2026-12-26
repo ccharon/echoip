@@ -35,10 +35,9 @@ type ASN struct {
 	AutonomousSystemOrganization string
 }
 
-// The database types that carry city and ASN records, copied from getDBType
-// in geoip2-golang v2.5.0, which accepts them for its City and ASN lookups.
-// A type MaxMind adds later has to be added here. The country databases hold the
-// country part of the city record.
+// The database types that carry city and ASN records, as getDBType in
+// geoip2-golang v2.5.0 lists them. The country databases hold the country part
+// of the city record.
 var (
 	cityTypes = []string{
 		"DBIP-City-Lite",
@@ -69,10 +68,9 @@ var (
 	}
 )
 
-// The records decode only the fields the service answers with. The decoder
-// skips the rest of the data, such as the names in other languages. The
-// maxsize limits are those of geoip2-golang v2.5.0: a longer value fails the
-// lookup, so a broken or crafted database cannot fill the responses.
+// The records decode only the fields the service answers with. The maxsize
+// limits are those of geoip2-golang v2.5.0 and keep a crafted database from
+// filling the responses.
 type names struct {
 	English string `maxminddb:"en,maxsize:1024"`
 }
@@ -206,9 +204,8 @@ func (d *Database) City(addr netip.Addr) (City, error) {
 	city.CountryName = cmp.Or(record.Country.Names.English, record.RegisteredCountry.Names.English)
 	city.CountryISO = cmp.Or(record.Country.ISOCode, record.RegisteredCountry.ISOCode)
 
-	// Only the country decides EU membership, because the registered country
-	// says where the block is registered rather than where it is used. It is
-	// left out entirely when no country was found.
+	// Only the country decides EU membership. The registered country says
+	// where the block is registered, which can differ from where it is used.
 	if city.CountryName != "" || city.CountryISO != "" {
 		isEU := record.Country.IsInEuropeanUnion
 		city.CountryIsEU = &isEU

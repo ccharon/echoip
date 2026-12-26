@@ -63,9 +63,8 @@ var (
 )
 
 // globalUnicast holds every IPv6 address that is assigned for global unicast.
-// The rest, such as the deprecated site-local fec0::/10, the IPv4-compatible
-// ::/96, the discard prefix 100::/64 and the segment routing SIDs in
-// 5f00::/16, is not reachable from the internet.
+// The rest, such as site-local fec0::/10 and the discard prefix 100::/64, is
+// not reachable from the internet.
 var globalUnicast = netip.MustParsePrefix("2000::/3")
 
 // nat64 is the well-known NAT64 prefix, which carries an IPv4 address in its

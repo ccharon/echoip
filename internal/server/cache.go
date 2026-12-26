@@ -9,9 +9,8 @@ import (
 	"time"
 )
 
-// Cache keeps responses by address, which saves the reverse lookup. A capacity
-// of zero disables it. A full cache drops the entry read longest ago, so a
-// client that keeps asking survives any number of one-time visitors.
+// Cache keeps responses by address, which saves the reverse lookup. A full
+// cache drops the entry read longest ago. A capacity of zero disables it.
 type Cache struct {
 	mu        sync.RWMutex
 	capacity  int

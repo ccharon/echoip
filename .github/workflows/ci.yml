@@ -3,20 +3,17 @@ name: ci
 on:
   push:
     branches: [main, develop]
-    # A version tag builds the image again, this time labelled with the
-    # version. Without this the semver tags below are never produced.
+    # A version tag builds the image again, labelled with the version.
     tags: ["v*"]
   pull_request:
     branches: [main, develop]
-  # A new vulnerability is published without any change here, so without this
-  # the check only notices when someone next pushes. Only the check job runs on
-  # a schedule, see the docker job.
+  # New vulnerabilities are published without any change here. Only the check
+  # job runs on a schedule.
   schedule:
     - cron: "17 5 * * 1"
 
-# The jobs only read the repository. The image is pushed with the Docker Hub
-# secrets, and provenance and sbom are attached to the image in the registry,
-# so nothing here writes to GitHub.
+# The jobs only read the repository. The image, provenance and sbom go to the
+# registry.
 permissions:
   contents: read
 
@@ -41,10 +38,9 @@ jobs:
           # Nothing here pushes to the repository.
           persist-credentials: false
 
-      # govulncheck reports standard library vulnerabilities for the version it
-      # runs with, so the check has to use the toolchain that builds the image.
-      # A pattern that stops matching leaves an empty value, which fails the
-      # comparison rather than passing quietly.
+      # govulncheck checks the standard library of the version it runs with, so
+      # that has to be the one that builds the image. An empty match fails the
+      # comparison.
       - name: The Dockerfile and go.mod must name the same Go version
         run: |
           image=$(sed -n 's/^FROM .*golang:\([0-9][0-9.]*\)[-@ ].*/\1/p' Dockerfile)
@@ -62,16 +58,13 @@ jobs:
       - name: Lint and test
         run: make lint test-race
 
-      # Fails when a known vulnerability is reachable from this code. A
-      # vulnerability in a dependency that nothing here calls is reported and
-      # does not stop the build.
+      # Fails only when a known vulnerability is reachable from this code.
       - name: Check for known vulnerabilities
         run: make vulncheck
 
   docker:
     needs: check
-    # A scheduled run is on main and would otherwise push the image again
-    # although nothing changed. It only has to look for vulnerabilities.
+    # A scheduled run only looks for vulnerabilities.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -93,8 +86,7 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
 
-      # latest says what is current, the commit tag says what exactly is
-      # running and is what a rollback refers to.
+      # latest is the current image, a rollback refers to the commit tag.
       - name: Image tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -116,9 +108,7 @@ jobs:
           version=$(git describe --tags --match 'v*' --always)
           echo "version=${version#v}" >> "$GITHUB_OUTPUT"
 
-      # Only main and a version tag publish. A pull request and develop are
-      # built for both platforms and thrown away. The build itself needs no
-      # emulation, the Dockerfile cross compiles.
+      # Only main and a version tag publish the image.
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -134,7 +124,7 @@ jobs:
           provenance: true
           sbom: true
 
-      # Deployment is triggered by hand for now.
+      # Deployment is triggered by hand.
       # - name: Trigger deployment
       #   if: github.event_name == 'push'
       #   run: |
