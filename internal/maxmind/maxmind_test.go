@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -556,6 +557,9 @@ func TestRunRefreshesRepeatedly(t *testing.T) {
 	}
 }
 
+const buildDate = "Tue, 02 Jan 2024 10:00:00 GMT"
+
+// The condition is the date the server gave, whatever the time of the check.
 func TestUpdateSendsConditionalRequest(t *testing.T) {
 	var gotCondition string
 	var served atomic.Int32
@@ -571,6 +575,7 @@ func TestUpdateSendsConditionalRequest(t *testing.T) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
+		w.Header().Set("Last-Modified", buildDate)
 		_, _ = w.Write(data)
 	}))
 	defer srv.Close()
@@ -605,8 +610,8 @@ func TestUpdateSendsConditionalRequest(t *testing.T) {
 	if changed {
 		t.Error("expected an unchanged database to report no change")
 	}
-	if want := written.ModTime().UTC().Format(http.TimeFormat); gotCondition != want {
-		t.Errorf("If-Modified-Since: got %q, want %q", gotCondition, want)
+	if gotCondition != buildDate {
+		t.Errorf("If-Modified-Since: got %q, want %q", gotCondition, buildDate)
 	}
 
 	// A 304 still marks the file as checked, so the next refresh is a full
@@ -1330,6 +1335,7 @@ func TestUpdateRefetchesInvalidatedDatabase(t *testing.T) {
 			return
 		}
 		conditions = append(conditions, r.Header.Get("If-Modified-Since"))
+		w.Header().Set("Last-Modified", buildDate)
 		if r.Header.Get("If-Modified-Since") != "" {
 			w.WriteHeader(http.StatusNotModified)
 			return
@@ -1350,6 +1356,9 @@ func TestUpdateRefetchesInvalidatedDatabase(t *testing.T) {
 		Databases:  map[string]string{EditionASN: path},
 	}
 
+	if err := writeLastModified(path, buildDate); err != nil {
+		t.Fatal(err)
+	}
 	if u.Stale() {
 		t.Fatal("expected the fresh file to count as current before Invalidate")
 	}
@@ -1524,5 +1533,156 @@ func TestUpdateRejectsOversizedArchive(t *testing.T) {
 				t.Errorf("expected nothing to be written, got %v", entries)
 			}
 		})
+	}
+}
+
+// A date only counts for the database it was recorded for.
+func TestReadLastModified(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db.mmdb")
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := readLastModified(path); got != "" {
+		t.Errorf("without a database: got %q", got)
+	}
+	write(path, "data")
+	if got := readLastModified(path); got != "" {
+		t.Errorf("without a date: got %q", got)
+	}
+	if err := writeLastModified(path, buildDate); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLastModified(path); got != buildDate {
+		t.Errorf("got %q, want %q", got, buildDate)
+	}
+	write(path, "other data")
+	if got := readLastModified(path); got != "" {
+		t.Errorf("for another database: got %q", got)
+	}
+	write(lastModifiedPath(path), "10 yesterday")
+	if got := readLastModified(path); got != "" {
+		t.Errorf("for a broken date: got %q", got)
+	}
+	if err := writeLastModified(path, ""); err == nil {
+		t.Error("expected an error for a missing date")
+	}
+}
+
+// Without a usable date the database is still loaded, and fetched again on
+// the next check.
+func TestUpdateWithoutLastModified(t *testing.T) {
+	var conditions []string
+	serve := serveMaxmind(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isChecksum(r) {
+			conditions = append(conditions, r.Header.Get("If-Modified-Since"))
+		}
+		serve(w, r)
+	}))
+	defer srv.Close()
+
+	path := filepath.Join(t.TempDir(), "GeoLite2-ASN.mmdb")
+	u := &Updater{endpoint: srv.URL, Interval: time.Hour, Databases: map[string]string{EditionASN: path}}
+	for range 2 {
+		if changed, err := u.Update(t.Context()); err != nil || !changed {
+			t.Fatalf("got %t, %v, want a change", changed, err)
+		}
+	}
+	if !slices.Equal(conditions, []string{"", ""}) {
+		t.Errorf("expected unconditional requests, got %q", conditions)
+	}
+
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o644 {
+		t.Errorf("got mode %o, want 644", got)
+	}
+}
+
+func TestUpdateStopsAfterTooManyRedirects(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.Redirect(w, r, r.URL.String(), http.StatusFound)
+	}))
+	defer srv.Close()
+
+	u := &Updater{endpoint: srv.URL, Databases: map[string]string{EditionASN: filepath.Join(t.TempDir(), "db.mmdb")}}
+	_, err := u.Update(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if got := requests.Load(); got != 10 {
+		t.Errorf("got %d requests, want 10", got)
+	}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDownloadHasDefaultTimeout(t *testing.T) {
+	var left time.Duration
+	previous := client.Transport
+	client.Transport = roundTripper(func(r *http.Request) (*http.Response, error) {
+		if deadline, ok := r.Context().Deadline(); ok {
+			left = time.Until(deadline)
+		}
+		return nil, errors.New("offline")
+	})
+	t.Cleanup(func() { client.Transport = previous })
+
+	u := &Updater{Databases: map[string]string{EditionASN: filepath.Join(t.TempDir(), "db.mmdb")}}
+	if _, err := u.Update(t.Context()); err == nil {
+		t.Fatal("expected an error")
+	}
+	if left <= 9*time.Minute || left > 10*time.Minute {
+		t.Errorf("got %s until the deadline, want about 10 minutes", left)
+	}
+}
+
+// A check that a shutdown cuts short is no failure to report.
+func TestRefreshLogsNoErrorOnShutdown(t *testing.T) {
+	var logged strings.Builder
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	u := &Updater{Databases: map[string]string{EditionASN: filepath.Join(t.TempDir(), "db.mmdb")}}
+	if u.refresh(ctx, func() error { return nil }) {
+		t.Error("expected the check to count as failed")
+	}
+	if logged.Len() != 0 {
+		t.Errorf("expected no log line, got %q", logged.String())
+	}
+}
+
+// The date of the previous database must not outlive it.
+func TestUpdateDropsOldDate(t *testing.T) {
+	srv := httptest.NewServer(serveMaxmind(t))
+	defer srv.Close()
+
+	path := filepath.Join(t.TempDir(), "GeoLite2-ASN.mmdb")
+	if err := os.WriteFile(path, []byte(EditionASN+" old!"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeLastModified(path, buildDate); err != nil {
+		t.Fatal(err)
+	}
+
+	u := &Updater{endpoint: srv.URL, Interval: time.Hour, Databases: map[string]string{EditionASN: path}}
+	if changed, err := u.Update(t.Context()); err != nil || !changed {
+		t.Fatalf("got %t, %v, want a change", changed, err)
+	}
+	if got := readLastModified(path); got != "" {
+		t.Errorf("got the old date %q", got)
 	}
 }

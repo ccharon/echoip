@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -196,6 +197,11 @@ func run(opts *options) error {
 	// right away lets a second one end the process while it waits.
 	context.AfterFunc(ctx, stop)
 
+	// Without a handler SIGHUP would end the process.
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	defer signal.Stop(hangup)
+
 	// A missing or broken database only disables the lookups that need it.
 	geoReader, err := geo.Open(opts.cityFile, opts.asnFile)
 	if err != nil {
@@ -207,7 +213,8 @@ func run(opts *options) error {
 		go cache.LogStats(ctx, cacheStatsInterval)
 	}
 	reload := reloader(geoReader, cache)
-	cfg := serverConfig(opts)
+	go reloadOnSignal(ctx, hangup, reload)
+	cfg := serverConfig(opts, updater)
 
 	if updater.Enabled() {
 		// Databases that open are served while Run checks them in the
@@ -222,7 +229,6 @@ func run(opts *options) error {
 		}
 		slog.Info("checking GeoIP databases periodically", "interval", updater.Interval)
 		go updater.Run(ctx, reload)
-		cfg.NextCheck = updater.NextCheck
 	}
 
 	srv := server.New(cfg, geoReader, cache)
@@ -254,12 +260,19 @@ func unloaded(db loadedReporter, databases map[string]string) []string {
 	return editions
 }
 
+// downloader is the part of the updater that fetch needs.
+type downloader interface {
+	Invalidate(edition string)
+	Update(ctx context.Context) (bool, error)
+	RetryReload()
+}
+
 // fetch downloads before the server listens, so a fresh install comes up with
 // data. A file that is there and does not open is fetched whatever its age,
 // because its modification time may be all that survived a crash. A failure
 // leaves the server with what it has, and Run counts it as the first failed
 // check.
-func fetch(ctx context.Context, updater *maxmind.Updater, editions []string, reload func() error) {
+func fetch(ctx context.Context, updater downloader, editions []string, reload func() error) {
 	for _, edition := range editions {
 		updater.Invalidate(edition)
 	}
@@ -279,12 +292,33 @@ func fetch(ctx context.Context, updater *maxmind.Updater, editions []string, rel
 
 // reloader returns the callback that loads new databases. Reload replaces what
 // it could open even when it reports an error for the rest, so the cache is
-// cleared either way: its responses were built from the previous databases.
+// cleared either way: its responses were built from the previous databases. The
+// lock keeps the updater and SIGHUP from finishing in the wrong order.
 func reloader(db interface{ Reload() error }, cache interface{ Clear() }) func() error {
+	var mu sync.Mutex
 	return func() error {
+		mu.Lock()
+		defer mu.Unlock()
 		err := db.Reload()
 		cache.Clear()
 		return err
+	}
+}
+
+// reloadOnSignal loads the database files again on every signal until ctx is
+// done, for files that something other than the updater replaced.
+func reloadOnSignal(ctx context.Context, signals <-chan os.Signal, reload func() error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-signals:
+		}
+		if err := reload(); err != nil {
+			slog.Error("reloading GeoIP databases failed", "error", err)
+			continue
+		}
+		slog.Info("GeoIP databases reloaded")
 	}
 }
 
@@ -314,12 +348,16 @@ func missingCredential(u *maxmind.Updater) string {
 
 // serverConfig turns the flags into the server configuration and reports what
 // it enabled.
-func serverConfig(opts *options) server.Config {
+func serverConfig(opts *options, updater *maxmind.Updater) server.Config {
 	cfg := server.Config{
 		IPHeaders:      opts.headers,
 		TrustedProxies: opts.trustedProxies,
 		City:           opts.cityFile != "",
 		ASN:            opts.asnFile != "",
+	}
+
+	if updater.Enabled() {
+		cfg.NextCheck = updater.NextCheck
 	}
 
 	if opts.reverseLookup {
