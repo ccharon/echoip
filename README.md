@@ -8,8 +8,9 @@ ASN data from the MaxMind GeoLite2 databases. The response format follows the
 `Accept` header and the user agent: plain text for CLI clients, JSON when
 `Accept` weights `application/json` highest, an HTML page for browsers.
 
-Fork of [leafcloudhq/echoip](https://github.com/leafcloudhq/echoip), which is
-a fork of [mpolden/echoip](https://github.com/mpolden/echoip).
+Source: [ccharon/echoip](https://github.com/ccharon/echoip), a fork of
+[leafcloudhq/echoip](https://github.com/leafcloudhq/echoip), which is a fork of
+[mpolden/echoip](https://github.com/mpolden/echoip).
 
 Breaking changes between versions are listed in
 [CHANGELOG.md](https://github.com/ccharon/echoip/blob/main/CHANGELOG.md).
@@ -86,6 +87,17 @@ networks:
 The service speaks plain HTTP and belongs behind a proxy that terminates TLS,
 sets the trusted header and limits the request rate. A working configuration is
 in [nginx.conf](https://raw.githubusercontent.com/ccharon/echoip/main/nginx.conf).
+
+## Tags
+
+| Tag | Image |
+| --- | --- |
+| `2.1.1` | one release, never moves |
+| `2.1` | the newest `2.1.x` |
+| `latest` | the newest build of `main` |
+| `sha-<commit>` | the build of one commit |
+
+Images are built for `linux/amd64` and `linux/arm64`.
 
 ## Endpoints
 
@@ -294,8 +306,9 @@ git push origin v2.1.1
 ```
 
 CI builds the image for the tag and publishes it as `2.1.1`, `2.1` and
-`sha-<commit>`. Only a push to `main` publishes `latest`. Tag the commit on
-`main`, because that is what the image is built from.
+`sha-<commit>`. Only a push to `main` publishes `latest` and copies this README
+to the Docker Hub overview. Tag the commit on `main`, because that is what the
+image is built from.
 
 ## License
 

@@ -124,6 +124,22 @@ jobs:
           provenance: true
           sbom: true
 
+      # The token needs the scope read, write, delete for this call.
+      - name: Update the Docker Hub overview
+        if: ${{ github.ref == 'refs/heads/main' }}
+        shell: bash
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+          HUB_API: https://hub.docker.com/v2
+        run: |
+          token=$(jq -n '{identifier: env.DOCKER_USERNAME, secret: env.DOCKER_TOKEN}' |
+            curl -fsS --max-time 30 --json @- "$HUB_API/auth/token" | jq -er .access_token)
+          echo "::add-mask::$token"
+          jq -n --rawfile readme README.md '{full_description: $readme}' |
+            curl -fsS --max-time 30 -o /dev/null -X PATCH --json @- \
+              -H @<(printf 'Authorization: Bearer %s' "$token") "$HUB_API/repositories/$DOCKER_IMAGE"
+
       # Deployment is triggered by hand.
       # - name: Trigger deployment
       #   if: github.event_name == 'push'
