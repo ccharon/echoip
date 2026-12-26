@@ -17,7 +17,7 @@
 - `docker-compose.yml` limits the container log to three files of 10 MB.
 - `nginx.conf` counts IPv6 callers per `/64` and limits `/health`.
 - 6to4 and Teredo addresses are judged by the IPv4 address they carry, like NAT64 ones, so `2002:a00:1::1` is no longer public. `192.88.99.0/24`, the deprecated 6to4 relay prefix, is not public either.
-- maxminddb-golang is updated to 2.10.0.
+- maxminddb-golang is updated to 2.10.1.
 - The page title separates the host name with a plain hyphen.
 
 ### Fixed
