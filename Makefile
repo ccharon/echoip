@@ -5,12 +5,15 @@ DOCKER_IMAGE ?= ccharon/echoip
 
 all: lint test install
 
+# The tag the Dockerfile builds with, so the tests cover what is shipped.
+TEST_TAGS = -tags nethttpomithttp2
+
 test:
-	go test ./...
+	go test $(TEST_TAGS) ./...
 
 # Needs cgo and is slower, so CI runs it and make test stays quick.
 test-race:
-	go test -race ./...
+	go test -race $(TEST_TAGS) ./...
 
 vet:
 	go vet ./...
