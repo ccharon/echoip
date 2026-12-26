@@ -40,10 +40,10 @@ func contentSecurityPolicy() string {
 		"default-src 'none'",
 		"script-src " + sources(scripts),
 		"style-src " + sources(styles),
-		// The map is the only third party the page reaches out to.
+		// The map is the only third party, loaded when the visitor asks for it.
 		"frame-src https://www.openstreetmap.org",
-		"img-src 'self' data:",
-		"connect-src 'self'",
+		// Only the icon, which is a data URL.
+		"img-src data:",
 		"base-uri 'none'",
 		"form-action 'none'",
 		"frame-ancestors 'none'",

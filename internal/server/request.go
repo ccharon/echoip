@@ -69,7 +69,7 @@ var negotiable = []string{jsonMediaType, textMediaType, htmlMediaType}
 // through to the User-Agent.
 func preferredMediaType(r *http.Request) string {
 	weights := make(map[string]float64)
-	for entry := range strings.SplitSeq(r.Header.Get("Accept"), ",") {
+	for entry := range strings.SplitSeq(strings.Join(r.Header.Values("Accept"), ","), ",") {
 		parsed, params, err := mime.ParseMediaType(entry)
 		if err != nil || !slices.Contains(negotiable, parsed) {
 			continue
