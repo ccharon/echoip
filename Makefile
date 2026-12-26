@@ -43,16 +43,13 @@ docker-build:
 # to it. Rootless Docker and podman remap the IDs, which this does not cover.
 DOCKER_DATA = --user $(shell id -u):$(shell id -g) --volume "$(CURDIR)/data:/opt/echoip/data"
 
-# The password comes from the environment and goes in through stdin, so it is
-# not part of any command line.
+# On stdin, so the password is not part of any command line.
 docker-login:
 	@printf '%s' "$$DOCKER_PASSWORD" | $(DOCKER) login --username "$(DOCKER_USERNAME)" --password-stdin
 
-# One shell block, so the target fails when the service does not answer.
-# Without credentials the binary exits at startup, which the loop notices
-# instead of waiting out the limit. The container is created first, so its id
-# is known even when it does not start: the trap removes it on every way out,
-# Ctrl-C included, after its log could still be read.
+# One shell block, so the target fails when the service does not answer. The
+# trap needs the container id even when the start fails, so create and start
+# are separate.
 docker-test:
 	@mkdir -p data; set -u; \
 	id=$$($(DOCKER) create $(DOCKER_DATA) --env MAXMIND_ACCOUNT_ID --env GEOIP_LICENSE_KEY --publish-all $(DOCKER_IMAGE)) || exit 1; \
