@@ -37,7 +37,7 @@ docker compose up -d
 
 The first start downloads the databases, about 60 MB unpacked, before the
 server accepts requests. The server also runs without a database. It answers
-`/`, `/ip` and `/json` without geo data, and the other endpoints answer `503`
+`/`, `/ip` and `/json` without geo data, and the field endpoints answer `503`
 until their database is loaded.
 
 ```yaml
@@ -289,11 +289,11 @@ make docker-build docker-test   # same credentials, starts the image and asks /h
 ## Release
 
 ```bash
-git tag -a v2.1.0 -m "v2.1.0"
-git push origin v2.1.0
+git tag -a v2.1.1 -m "v2.1.1"
+git push origin v2.1.1
 ```
 
-CI builds the image for the tag and publishes it as `2.1.0`, `2.1` and
+CI builds the image for the tag and publishes it as `2.1.1`, `2.1` and
 `sha-<commit>`. Only a push to `main` publishes `latest`. Tag the commit on
 `main`, because that is what the image is built from.
 

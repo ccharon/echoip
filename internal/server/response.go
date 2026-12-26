@@ -59,8 +59,8 @@ func (s *Server) newResponse(r *http.Request, hostname bool) (Response, *appErro
 		complete := hostname || s.cfg.LookupAddr == nil
 		var skipped bool
 		response, skipped = s.lookup(r.Context(), addr, complete)
-		// A client that left may have cut the reverse lookup short. Without
-		// the hostname the response is not cached.
+		// A reverse lookup that was skipped or cut short by a client that left
+		// may find the hostname next time, so the response is not cached.
 		if complete && !skipped && r.Context().Err() == nil {
 			s.cache.set(gen, addr, response)
 		}
