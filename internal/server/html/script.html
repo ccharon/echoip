@@ -2,7 +2,7 @@
     "use strict";
 
     (function () {
-        const host = window.location.host;
+        const origin = window.location.origin;
         const response = JSON.parse(document.getElementById("response").dataset.response);
 
         const endpoints = document.getElementById("endpoints");
@@ -16,7 +16,8 @@
 
         // The page was rendered for a supplied address, so the request line has
         // to carry it. response.ip is the parsed form the server reports.
-        if (new URLSearchParams(window.location.search).get("ip")) {
+        const supplied = Boolean(new URLSearchParams(window.location.search).get("ip"));
+        if (supplied) {
             ipField.value = response.ip;
         }
 
@@ -28,9 +29,30 @@
             return `/${path}${query}`;
         }
 
+        // Double quotes keep zsh from reading the ? as a pattern and also work
+        // in cmd.exe. A shell may still expand ! inside them, so it is escaped.
         function render() {
-            command.textContent = `curl -L ${host}${request()}`;
+            command.textContent = `curl -L "${origin}${request().replaceAll("!", "%21")}"`;
             output.textContent = preview();
+        }
+
+        // The URL parser reduces the spellings of an IPv6 address to one.
+        function canonical(address) {
+            if (!address.includes(":")) {
+                return address;
+            }
+            try {
+                return new URL(`http://[${address}]/`).hostname.slice(1, -1);
+            } catch {
+                return address;
+            }
+        }
+
+        // Reports whether the request asks for the address this page shows. An
+        // empty field asks for the visitor's own.
+        function isShown() {
+            const address = ipField.value.trim();
+            return address ? canonical(address) === canonical(response.ip) : !supplied;
         }
 
         // Only the address this page was rendered for is known here. Anything
@@ -39,12 +61,12 @@
             if (unavailable) {
                 return unavailable;
             }
-            const address = ipField.value.trim();
-            if (address && address !== response.ip) {
+            if (!isShown()) {
                 return "Open the request to see the answer for another address.";
             }
             if (path === "json") {
-                return JSON.stringify(response, null, 2);
+                // curl sends its own user agent, not the one of this browser.
+                return JSON.stringify({ ...response, user_agent: undefined }, null, 2);
             }
             return value || "(not available for this address)";
         }
@@ -66,11 +88,17 @@
             }
         });
 
-        ipField.addEventListener("input", render);
-
-        document.getElementById("open").addEventListener("click", function () {
+        function open() {
             window.location.assign(request());
+        }
+
+        ipField.addEventListener("input", render);
+        ipField.addEventListener("keydown", function (event) {
+            if (event.key === "Enter") {
+                open();
+            }
         });
+        document.getElementById("open").addEventListener("click", open);
 
         document.getElementById("copy").addEventListener("click", async function (event) {
             const button = event.currentTarget;
@@ -78,12 +106,29 @@
                 await navigator.clipboard.writeText(command.textContent);
                 button.textContent = "Copied";
             } catch {
+                // Browsers close the clipboard to a page served over plain HTTP.
+                window.getSelection().selectAllChildren(command);
                 button.textContent = "Press Ctrl+C";
             }
             setTimeout(function () {
                 button.textContent = "Copy";
             }, 1500);
         });
+
+        // Loading the map shows OpenStreetMap the address of the visitor.
+        const map = document.getElementById("map");
+        if (map) {
+            document.getElementById("map-load").addEventListener("click", function () {
+                const frame = document.createElement("iframe");
+                frame.className = "map";
+                frame.title = "Map of the approximate location";
+                frame.referrerPolicy = "no-referrer";
+                frame.src = map.dataset.src;
+                map.replaceWith(frame);
+                // The focused button is gone.
+                frame.focus();
+            });
+        }
 
         render();
     })();

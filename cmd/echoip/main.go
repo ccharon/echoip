@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,21 +28,18 @@ import (
 // version is set at build time from the git tag.
 var version = "dev"
 
-// The MaxMind credentials. They are read from the environment rather than
-// from flags, because flags are visible in the process list.
+// The MaxMind credentials come from the environment, because flags are visible
+// in the process list.
 const (
 	accountIDEnv  = "MAXMIND_ACCOUNT_ID"
 	licenseKeyEnv = "GEOIP_LICENSE_KEY"
 )
 
-// MaxMind rebuilds GeoLite2 twice a week, and a check costs nothing while the
-// edition is unchanged. The interval is whole hours, because MaxMind counts
-// downloads per day and nothing below that resolution is useful here.
+// Whole hours, because MaxMind limits downloads per day.
 const defaultUpdateHours = 24
 
-// The cache reports its size and evictions to the log at this interval. They
-// are not served over HTTP: an endpoint for them would be one more path that
-// anyone can reach, so the log is the smaller attack surface.
+// The interval for the cache statistics in the log. They are not served over
+// HTTP, where anyone could read them.
 const cacheStatsInterval = time.Hour
 
 // maxUpdateHours is the longest interval a time.Duration holds. A larger value
@@ -153,8 +151,7 @@ func editions(cityFile, asnFile string) map[string]string {
 }
 
 func main() {
-	// The request log is an audit trail, so every line needs its own time. A
-	// supervisor that stamps as well leaves the two side by side.
+	// Every line of the request log needs its own time.
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	opts, err := parseFlags(os.Args[1:], os.Stderr)
@@ -196,6 +193,11 @@ func run(opts *options) error {
 	// right away lets a second one end the process while it waits.
 	context.AfterFunc(ctx, stop)
 
+	// Without a handler SIGHUP would end the process.
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	defer signal.Stop(hangup)
+
 	// A missing or broken database only disables the lookups that need it.
 	geoReader, err := geo.Open(opts.cityFile, opts.asnFile)
 	if err != nil {
@@ -207,11 +209,12 @@ func run(opts *options) error {
 		go cache.LogStats(ctx, cacheStatsInterval)
 	}
 	reload := reloader(geoReader, cache)
-	cfg := serverConfig(opts)
+	go reloadOnSignal(ctx, hangup, reload)
+	cfg := serverConfig(opts, updater)
 
 	if updater.Enabled() {
-		// Databases that open are served while Run checks them in the
-		// background. Only those that do not are worth holding up the start.
+		// Databases that open are served while Run checks them. Only the
+		// others hold up the start.
 		if editions := unloaded(geoReader, updater.Databases); len(editions) > 0 {
 			fetch(ctx, updater, editions, reload)
 			// A signal during the download ends the start here.
@@ -222,7 +225,6 @@ func run(opts *options) error {
 		}
 		slog.Info("checking GeoIP databases periodically", "interval", updater.Interval)
 		go updater.Run(ctx, reload)
-		cfg.NextCheck = updater.NextCheck
 	}
 
 	srv := server.New(cfg, geoReader, cache)
@@ -254,12 +256,17 @@ func unloaded(db loadedReporter, databases map[string]string) []string {
 	return editions
 }
 
+// downloader is the part of the updater that fetch needs.
+type downloader interface {
+	Invalidate(edition string)
+	Update(ctx context.Context) (bool, error)
+	RetryReload()
+}
+
 // fetch downloads before the server listens, so a fresh install comes up with
-// data. A file that is there and does not open is fetched whatever its age,
-// because its modification time may be all that survived a crash. A failure
-// leaves the server with what it has, and Run counts it as the first failed
-// check.
-func fetch(ctx context.Context, updater *maxmind.Updater, editions []string, reload func() error) {
+// data. A file that does not open is fetched whatever its age. A failure
+// counts as the first failed check in Run.
+func fetch(ctx context.Context, updater downloader, editions []string, reload func() error) {
 	for _, edition := range editions {
 		updater.Invalidate(edition)
 	}
@@ -278,13 +285,33 @@ func fetch(ctx context.Context, updater *maxmind.Updater, editions []string, rel
 }
 
 // reloader returns the callback that loads new databases. Reload replaces what
-// it could open even when it reports an error for the rest, so the cache is
-// cleared either way: its responses were built from the previous databases.
+// it could open even on an error, so the cache is cleared either way. The lock
+// keeps the updater and SIGHUP in order.
 func reloader(db interface{ Reload() error }, cache interface{ Clear() }) func() error {
+	var mu sync.Mutex
 	return func() error {
+		mu.Lock()
+		defer mu.Unlock()
 		err := db.Reload()
 		cache.Clear()
 		return err
+	}
+}
+
+// reloadOnSignal loads the database files again on every signal until ctx is
+// done, for files that something other than the updater replaced.
+func reloadOnSignal(ctx context.Context, signals <-chan os.Signal, reload func() error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-signals:
+		}
+		if err := reload(); err != nil {
+			slog.Error("reloading GeoIP databases failed", "error", err)
+			continue
+		}
+		slog.Info("GeoIP databases reloaded")
 	}
 }
 
@@ -297,8 +324,7 @@ func prefixList(prefixes []netip.Prefix) string {
 }
 
 // missingCredential names the environment variable the updater needs and does
-// not have. An updater that never runs needs none, which leaves the database
-// files to whatever put them there.
+// not have. An updater that never runs needs none.
 func missingCredential(u *maxmind.Updater) string {
 	if !u.Scheduled() {
 		return ""
@@ -314,12 +340,16 @@ func missingCredential(u *maxmind.Updater) string {
 
 // serverConfig turns the flags into the server configuration and reports what
 // it enabled.
-func serverConfig(opts *options) server.Config {
+func serverConfig(opts *options, updater *maxmind.Updater) server.Config {
 	cfg := server.Config{
 		IPHeaders:      opts.headers,
 		TrustedProxies: opts.trustedProxies,
 		City:           opts.cityFile != "",
 		ASN:            opts.asnFile != "",
+	}
+
+	if updater.Enabled() {
+		cfg.NextCheck = updater.NextCheck
 	}
 
 	if opts.reverseLookup {

@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.1.1 - 2026-12-26
+
+### Added
+
+- `SIGHUP` loads the database files again, so files replaced from outside with `-u 0` need no restart. The README says how to replace them: overwriting a file in place can end the process.
+
+### Changed
+
+- The map on the page is loaded on request. OpenStreetMap used to see every visitor's address and location without being asked for.
+- The updater sends back the date MaxMind gave a database rather than the time of its last check, and keeps that date in a `.last-modified` file beside the database. A build dated before a check and published after it was skipped until the next one. The first check after the upgrade downloads both databases once.
+- The addresses in `2001::/23` that IANA does not list as globally reachable, such as `2001:10::/28`, are no longer public.
+- The curl command on the page names the scheme, so it works on an HTTPS port other than 443 and does not start with plain HTTP.
+- The Content Security Policy no longer allows connections or images from the service itself, which the page does not use.
+- A version tag no longer moves the `latest` image, only `main` does. An image from `main` reports the last version and its commit instead of `latest`.
+- `docker-compose.yml` limits the container log to three files of 10 MB.
+- `nginx.conf` counts IPv6 callers per `/64` and limits `/health`.
+- 6to4 and Teredo addresses are judged by the IPv4 address they carry, like NAT64 ones, so `2002:a00:1::1` is no longer public. `192.88.99.0/24`, the deprecated 6to4 relay prefix, is not public either.
+- maxminddb-golang is updated to 2.10.0.
+- The page title separates the host name with a plain hyphen.
+
+### Fixed
+
+- The page for an address from `?ip=` no longer calls it "Your IP address", and its preview no longer shows that address after the field was emptied.
+- The preview of `/json` leaves out the user agent, which is the browser's and not the one curl sends. An IPv6 address in another spelling is recognised as the one the page shows.
+- Enter in the address field opens the request. When the browser refuses the clipboard, the command is selected, so Ctrl+C copies it.
+- A long hostname no longer widens the page on a narrow screen, and the border of the address field has enough contrast.
+- `Accept` is read across all its header lines.
+- A shutdown during a database check is no longer logged as an error.
+- `-T` matches a link-local proxy. Its address carries a zone, such as `fe80::1%eth0`, and its headers were ignored without a message.
+- The curl command on the page is quoted, so zsh no longer refuses one with `?ip=`.
+- A database that fails to download no longer keeps the other one from being fetched. A failing ASN download used to leave the city database out as well.
+- A new database is loaded even when syncing its directory to disk fails. It used to wait unloaded until the next rebuild or a restart, because MaxMind answers the next check with `304`.
+
 ## 2.1.0 - 2026-12-18
 
 ### Breaking
@@ -161,7 +194,7 @@
 
 ### Documentation
 
-- `nginx.conf` and `screenshot.png` are in the repository root. The nginx example is a file nginx can read, with its prose in the comments.
+- `nginx.conf` and `screenshot.png` are in the repository root. The nginx example is a file nginx can read, with its text in the comments.
 - The README states that 2.0.1 and 2.0.2 carry breaking changes despite being minor releases.
 
 ## 2.0.1 - 2026-09-20

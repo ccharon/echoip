@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -774,5 +777,73 @@ func TestSetRetryAfter(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func getPage(t *testing.T, target string) string {
+	t.Helper()
+	return getPageFrom(t, testServer(), target)
+}
+
+func getPageFrom(t *testing.T, s *Server, target string) string {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, target, nil)
+	r.Header.Set("User-Agent", "Mozilla/5.0")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%s: got status %d", target, w.Code)
+	}
+	return w.Body.String()
+}
+
+// The map is only a link target until the visitor loads it.
+func TestPageMap(t *testing.T) {
+	page := getPage(t, "/")
+	want := `data-src="https://www.openstreetmap.org/export/embed.html?bbox=10.366667%2C63.366667%2C10.466667%2C63.466667&amp;layer=mapnik&amp;marker=63.416667%2C10.416667"`
+	if !strings.Contains(page, want) {
+		t.Errorf("expected %s in the page", want)
+	}
+	if strings.Contains(page, "<iframe") {
+		t.Error("expected no frame before the visitor asks for the map")
+	}
+}
+
+func TestPageHeading(t *testing.T) {
+	for target, want := range map[string]string{
+		"/":            ">Your IP address</p>",
+		"/?ip=":        ">Your IP address</p>",
+		"/?ip=8.8.8.8": ">IP address</p>",
+	} {
+		if !strings.Contains(getPage(t, target), want) {
+			t.Errorf("%s: expected %q in the page", target, want)
+		}
+	}
+}
+
+// noLocationDB knows no address.
+type noLocationDB struct{ testDB }
+
+func (*noLocationDB) City(netip.Addr) (geo.City, error) { return geo.City{}, nil }
+
+// Node runs the script of the rendered page against a stand-in for the DOM.
+func TestPageScript(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	args := []string{"testdata/script_test.js"}
+	for _, page := range []string{
+		getPage(t, "/?ip=2001:218::1"),
+		getPageFrom(t, New(Config{}, &noLocationDB{}, NewCache(0)), "/"),
+	} {
+		path := filepath.Join(t.TempDir(), "page.html")
+		if err := os.WriteFile(path, []byte(page), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, path)
+	}
+	if out, err := exec.CommandContext(t.Context(), node, args...).CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

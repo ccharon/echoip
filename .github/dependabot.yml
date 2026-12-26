@@ -1,7 +1,6 @@
 version: 2
 updates:
-  # Pull requests go to develop, which is merged into main in one step. The
-  # limit is above the default of 5, so a batch of action updates does not
+  # The limit is above the default of 5, so a batch of action updates does not
   # queue up.
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -10,8 +9,7 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 10
 
-  # The Dockerfile is left out. Its Go version has to move together with the
-  # one in go.mod, which CI checks, and a lone bump would fail that check.
+  # The Dockerfile is left out, because its Go version has to match go.mod.
   - package-ecosystem: "gomod"
     directory: "/"
     target-branch: "develop"

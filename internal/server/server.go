@@ -51,18 +51,13 @@ const (
 	shutdownTimeout = 10 * time.Second
 )
 
-// maxHeaderBytes caps the request line and the headers. The default is a
-// megabyte per connection, and nothing this service answers needs more than a
-// browser sends. net/http reads up to 4 KiB beyond this for its buffer, so a
-// request is refused at 12 KiB.
+// maxHeaderBytes caps the request line and the headers. net/http reads up to 4
+// KiB beyond this for its buffer, so a request is refused at 12 KiB.
 const maxHeaderBytes = 8 << 10
 
-// maxLookups caps the reverse lookups in flight. ?ip= lets a caller name any
-// public address, so without a cap each request could hold a resolver query
-// for up to its two second deadline. A lookup usually answers in tens of
-// milliseconds, so 64 at once is over a thousand fresh addresses per second,
-// far beyond normal use. Over the cap the hostname is left out rather than
-// queued.
+// maxLookups caps the reverse lookups in flight, because each request with
+// ?ip= could hold a resolver query until its deadline. Over the cap the
+// hostname is left out.
 const maxLookups = 64
 
 // Config holds the options that stay fixed while the server runs.
@@ -145,18 +140,7 @@ func withHeaders(csp string, next http.Handler) http.Handler {
 // ListenAndServe serves until ctx is done, then gives requests that are still
 // running up to shutdownTimeout to finish.
 func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           s.Handler(),
-		MaxHeaderBytes:    maxHeaderBytes,
-		ReadHeaderTimeout: readHeaderTimeout,
-		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
-		IdleTimeout:       idleTimeout,
-		// What net/http reports itself, such as a failed accept, goes to the
-		// same log in the same format.
-		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelWarn),
-	}
+	srv := s.httpServer(addr)
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
@@ -170,4 +154,20 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// httpServer returns the listener configuration with its limits.
+func (s *Server) httpServer(addr string) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           s.Handler(),
+		MaxHeaderBytes:    maxHeaderBytes,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+		// What net/http reports itself, such as a failed accept, goes to the
+		// same log in the same format.
+		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelWarn),
+	}
 }
