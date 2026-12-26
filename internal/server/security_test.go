@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -102,3 +103,30 @@ func TestSourcesWithoutHashes(t *testing.T) {
 		t.Errorf("sources(nil) = %q, want %q", got, "'none'")
 	}
 }
+
+// The expected values are spelled out, so a weakened header is noticed.
+func TestSecurityHeaderValues(t *testing.T) {
+	w := httptest.NewRecorder()
+	testServer().Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+
+	for name, want := range map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"Referrer-Policy":        "no-referrer",
+		"X-Frame-Options":        "DENY",
+		"Cache-Control":          "no-store",
+	} {
+		if got := w.Header().Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+
+	policy := hashSource.ReplaceAllString(w.Header().Get("Content-Security-Policy"), "HASH")
+	want := "default-src 'none'; script-src HASH; style-src HASH; " +
+		"frame-src https://www.openstreetmap.org; img-src data:; " +
+		"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	if policy != want {
+		t.Errorf("policy = %q, want %q", policy, want)
+	}
+}
+
+var hashSource = regexp.MustCompile(`'sha256-[^']+'`)

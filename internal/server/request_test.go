@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -459,4 +460,13 @@ func FuzzIPParam(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestPreferredMediaTypeAcrossLines(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Add("Accept", "text/html;q=0.5")
+	r.Header.Add("Accept", "application/json")
+	if got := preferredMediaType(r); got != jsonMediaType {
+		t.Errorf("got %q, want %q", got, jsonMediaType)
+	}
 }

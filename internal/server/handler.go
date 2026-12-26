@@ -261,18 +261,23 @@ func (s *Server) browserHandler(w http.ResponseWriter, r *http.Request) *appErro
 		return internal(err)
 	}
 
+	// newResponse has already refused an unreadable parameter.
+	param, _ := ipParam(r.URL.RawQuery)
+	supplied := param != ""
+
 	data := pageData{
 		Response: response,
+		Supplied: supplied,
 		Host:     r.Host,
 		GeoBuilt: s.geoBuilt(),
 		Chips:    s.chips(response),
 		JSON:     string(jsonData),
 	}
 	if lat, lon := response.Latitude, response.Longitude; lat != nil && lon != nil {
-		data.BoxLatTop = *lat + boxMargin
-		data.BoxLatBottom = *lat - boxMargin
-		data.BoxLonLeft = *lon - boxMargin
-		data.BoxLonRight = *lon + boxMargin
+		data.BoxLatTop = formatCoordinate(*lat + boxMargin)
+		data.BoxLatBottom = formatCoordinate(*lat - boxMargin)
+		data.BoxLonLeft = formatCoordinate(*lon - boxMargin)
+		data.BoxLonRight = formatCoordinate(*lon + boxMargin)
 	}
 
 	// Rendered into a buffer first, because a failure halfway through would
@@ -297,12 +302,14 @@ const boxMargin = 0.05
 // pageData is what the browser template renders.
 type pageData struct {
 	Response
+	// Supplied tells an address from ?ip= from the caller's own.
+	Supplied     bool
 	Host         string
 	GeoBuilt     string
-	BoxLatTop    float64
-	BoxLatBottom float64
-	BoxLonLeft   float64
-	BoxLonRight  float64
+	BoxLatTop    string
+	BoxLatBottom string
+	BoxLonLeft   string
+	BoxLonRight  string
 	Chips        []chip
 	JSON         string
 }

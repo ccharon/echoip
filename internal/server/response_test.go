@@ -338,3 +338,20 @@ func TestLookupDuringClearIsNotCached(t *testing.T) {
 		t.Errorf("expected nothing cached after the Clear, got %d entries", size)
 	}
 }
+
+// A client may leave while the resolver still answers.
+func TestResponseOfDepartedClientIsNotCached(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cfg := Config{LookupAddr: func(context.Context, netip.Addr) (string, error) {
+		cancel()
+		return "", nil
+	}}
+	srv := New(cfg, &testDB{}, NewCache(10))
+
+	if _, err := srv.newResponse(httptest.NewRequestWithContext(ctx, http.MethodGet, "/json", nil), true); err != nil {
+		t.Fatal(err)
+	}
+	if size := srv.cache.stats().Size; size != 0 {
+		t.Errorf("expected nothing cached, got %d entries", size)
+	}
+}

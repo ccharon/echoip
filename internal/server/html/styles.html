@@ -5,6 +5,7 @@
         --bg: #f4f5f7;
         --surface: #ffffff;
         --border: #e3e6ea;
+        --field-border: #7c838d;
         --text: #15181d;
         --muted: #646a73;
         --accent: #2563eb;
@@ -24,6 +25,7 @@
             --bg: #0e1013;
             --surface: #16191e;
             --border: #262b32;
+            --field-border: #6b7480;
             --text: #e4e7ea;
             --muted: #98a0aa;
             --accent: #60a5fa;
@@ -106,6 +108,7 @@
         margin: 0.5rem 0 0;
         color: var(--muted);
         font-size: 0.9375rem;
+        overflow-wrap: anywhere;
     }
 
     .hero-meta span + span::before {
@@ -195,6 +198,19 @@
         height: 320px;
         border: 1px solid var(--border);
         border-radius: var(--radius);
+    }
+
+    .map-ask {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 320px;
+        padding: 1.25rem;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        text-align: center;
     }
 
     /* Query builder */
@@ -295,7 +311,7 @@
 
     .field {
         background: var(--surface);
-        border: 1px solid var(--border);
+        border: 1px solid var(--field-border);
         border-radius: 6px;
         color: var(--text);
         font: inherit;

@@ -12,7 +12,7 @@
 <body>
 <div class="page">
     <header class="hero">
-        <p class="eyebrow">Your IP address</p>
+        <p class="eyebrow">{{ if .Supplied }}IP address{{ else }}Your IP address{{ end }}</p>
         <h1 class="addr{{ if gt (len (print .IP)) 15 }} long{{ end }}">{{ .IP }}</h1>
         {{ if or .City .Country .ASNOrg .Hostname }}
         <p class="hero-meta">{{ if .City }}<span>{{ .City }}</span>{{ end }}{{ if .Country }}<span>{{ .Country }}</span>{{ end }}{{ if .ASNOrg }}<span>{{ .ASNOrg }}</span>{{ end }}{{ if .Hostname }}<span>{{ .Hostname }}</span>{{ end }}</p>
@@ -50,9 +50,11 @@
             {{ if and .Latitude .Longitude }}
             <section class="card">
                 <h2>Location</h2>
-                <iframe class="map" title="Map of the approximate location"
-                        loading="lazy" referrerpolicy="no-referrer"
-                        src="https://www.openstreetmap.org/export/embed.html?bbox={{ .BoxLonLeft }}%2C{{ .BoxLatBottom }}%2C{{ .BoxLonRight }}%2C{{ .BoxLatTop }}&amp;layer=mapnik&amp;marker={{ .Latitude }}%2C{{ .Longitude }}"></iframe>
+                <div class="map-ask" id="map" data-src="https://www.openstreetmap.org/export/embed.html?bbox={{ .BoxLonLeft }}%2C{{ .BoxLatBottom }}%2C{{ .BoxLonRight }}%2C{{ .BoxLatTop }}&amp;layer=mapnik&amp;marker={{ .Latitude }}%2C{{ .Longitude }}">
+                    <p>The map comes from openstreetmap.org, which then sees your IP address and this location.</p>
+                    <button type="button" class="button" id="map-load">Load map</button>
+                    <noscript><p>Loading it needs JavaScript.</p></noscript>
+                </div>
             </section>
             {{ end }}
 

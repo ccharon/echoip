@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,4 +79,59 @@ func TestHeaderLimit(t *testing.T) {
 	if got := status(maxHeaderBytes + 8<<10); got != http.StatusRequestHeaderFieldsTooLarge {
 		t.Errorf("Expected 431 for an oversized header, got %d", got)
 	}
+}
+
+// The limits keep a stalled client from holding a connection.
+func TestHTTPServerLimits(t *testing.T) {
+	srv := testServer().httpServer("127.0.0.1:0")
+	if srv.MaxHeaderBytes != 8<<10 {
+		t.Errorf("MaxHeaderBytes = %d", srv.MaxHeaderBytes)
+	}
+	for name, tt := range map[string]struct{ got, want time.Duration }{
+		"ReadHeaderTimeout": {srv.ReadHeaderTimeout, 10 * time.Second},
+		"ReadTimeout":       {srv.ReadTimeout, 30 * time.Second},
+		"WriteTimeout":      {srv.WriteTimeout, 30 * time.Second},
+		"IdleTimeout":       {srv.IdleTimeout, 120 * time.Second},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s = %s, want %s", name, tt.got, tt.want)
+		}
+	}
+	if got := cap(testServer().lookups); got != 64 {
+		t.Errorf("got %d reverse lookups at once, want 64", got)
+	}
+}
+
+// The listener itself has the limits, not only the configuration.
+func TestListenAndServeLimitsHeaders(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- testServer().ListenAndServe(ctx, addr) }()
+	defer func() { cancel(); <-done }()
+
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/ip", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Filler", strings.Repeat("a", maxHeaderBytes+8<<10))
+	for range 100 {
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+			t.Errorf("got status %d, want 431", res.StatusCode)
+		}
+		return
+	}
+	t.Fatal("the server did not answer")
 }
